@@ -99,7 +99,10 @@ async function card(cardId) {
 
             const d = snap.docs[0].data();
             const points = d.points || 0;
-            const scope = await db.collection(collection).where(scopeField, '==', d[scopeField]).get();
+            const scopeId = d[scopeField];
+            const scope = scopeId
+                ? await db.collection(collection).where(scopeField, '==', scopeId).get()
+                : await db.collection(collection).get();
             const above = scope.docs.filter(doc => (doc.data().points || 0) > points).length;
 
             return {
@@ -111,7 +114,7 @@ async function card(cardId) {
                 streak: d.streak || 0,
                 maxStreak: d.maxStreak || 0,
                 rank: above + 1,
-                serverPath: `/s/${platform}/${d[scopeField]}`,
+                serverPath: scopeId ? `/s/${platform}/${scopeId}` : null,
             };
         }
         return null;

@@ -91,7 +91,8 @@ async function backfillProfiles(resolve) {
     let updated = 0;
     for (const doc of snap.docs) {
         const d = doc.data();
-        if (d.name && d.cardId) continue;
+        // i documenti di prima delle classifiche per server non hanno guildId
+        if (!d.guildId || (d.name && d.cardId)) continue;
         try {
             const profile = await resolve(d.guildId, d.userId);
             const fields = {
