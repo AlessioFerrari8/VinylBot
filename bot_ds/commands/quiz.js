@@ -1,12 +1,17 @@
 /**
  * Modulo Comandi Quiz - Gestisce tutti i comandi slash relativi al quiz
- * Comandi: quiz_start, quiz_stop, quiz_skip, leaderboard
+ * Comandi: quiz_start, quiz_stop, quiz_skip, leaderboard, stats, streak, replay, card, daily
  */
 
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const database = require('../db/firestore');
 const GameManager = require('../game/GameManager');
 const { buildLeaderboardCard, buildStatsCard, buildStreakCard } = require('../game/statsUI');
+const daily = require('../db/daily');
+const { GENRES, DECADES } = require('../game/trackPool');
+
+const SITE_URL = process.env.SITE_URL || 'https://vinylbot.alessio.hackclub.app';
+const PUBLIC_URL = process.env.PUBLIC_URL || 'https://vinylbot-ds.alessio.hackclub.app';
 
 
 // lista comandi
@@ -14,32 +19,45 @@ const commands = [
     {
         /**
          * Comando Quiz Start
-         * Avvia una nuova partita di indovinelli con un artista preso da yt
+         * Avvia una partita su un artista, un genere e/o un decennio
          */
         data: new SlashCommandBuilder()
             .setName('quiz_start')
-            .setDescription('Starts a game with an artist or a genre')
-            .addStringOption(option =>
-                option
-                    .setName('artist')
-                    .setDescription('Artist o musical genre')
-                    .setRequired(true),
-            ),
+            .setDescription('Starts a music quiz in your voice channel')
+            .addStringOption(o => o.setName('artist').setDescription('Quiz on one artist'))
+            .addStringOption(o => o.setName('genre').setDescription('Quiz on a genre')
+                .addChoices(...GENRES.map(g => ({ name: g, value: g }))))
+            .addIntegerOption(o => o.setName('decade').setDescription('Quiz on a decade')
+                .addChoices(...DECADES.map(d => ({ name: `${d}s`, value: d }))))
+            .addStringOption(o => o.setName('mode').setDescription('What to guess (default: song title)')
+                .addChoices(
+                    { name: 'Song title', value: 'song' },
+                    { name: 'Artist', value: 'artist' },
+                    { name: 'Release year', value: 'year' },
+                ))
+            .addStringOption(o => o.setName('opponent').setDescription('Play against the AI')
+                .addChoices(
+                    { name: 'Easy', value: 'easy' },
+                    { name: 'Medium', value: 'medium' },
+                    { name: 'Hard', value: 'hard' },
+                )),
 
         async execute(interaction) {
-            const userId = interaction.user.id;
-            const artistName = interaction.options.getString('artist');
-
             await interaction.deferReply();
-
+            const opt = interaction.options;
             try {
-                await GameManager.startGame(interaction, artistName, userId);
+                await GameManager.startGame(interaction, {
+                    source: {
+                        artist: opt.getString('artist')?.trim() || undefined,
+                        genre: opt.getString('genre') ?? undefined,
+                        decade: opt.getInteger('decade') ?? undefined,
+                    },
+                    mode: opt.getString('mode') ?? 'song',
+                    opponent: opt.getString('opponent'),
+                });
             } catch (error) {
-                console.error(error);
-                if (error.message === 'NOT_AUTHENTICATED') {
-                return interaction.editReply('Use `/auth` first!');
-                }
-                interaction.editReply('Error starting game.');
+                console.error('[quiz_start]', error);
+                await interaction.editReply('Error starting game.');
             }
         }
     },
@@ -54,17 +72,13 @@ const commands = [
             .setDescription('Stops the game'),
         
         async execute(interaction) {
-            // utente
-            const userId = interaction.user.id;
             await interaction.deferReply();
 
             try {
                 GameManager.stopGame(interaction.guildId);
                 await interaction.editReply('Game stopped!');
             } catch (error) {
-                if (error.message === 'NOT_AUTHENTICATED') {
-                    return interaction.editReply('Use `/auth` first!');
-                }
+                console.error('[quiz_stop]', error);
                 interaction.editReply('Error stopping game.');
             }
         }
@@ -82,8 +96,13 @@ const commands = [
         async execute(interaction) {
             try {
                 await interaction.deferReply();
+                if (!GameManager.isGameActive(interaction.guildId)) {
+                    return interaction.editReply('No game running here.');
+                }
+                await interaction.editReply('⏭️ Skipped.');
                 await GameManager.nextRound(interaction);
             } catch (error) {
+                console.error('[quiz_skip]', error);
                 interaction.editReply('Error skipping round.');
             }
         }
@@ -103,10 +122,20 @@ const commands = [
                 .setName('global')
                 .setDescription('Global leaderboard')
                 .setRequired(false)
+            )
+            .addBooleanOption(option =>
+                option
+                .setName('web')
+                .setDescription("Link to this server's leaderboard on the website")
+                .setRequired(false)
             ),
         
         async execute(interaction) {
             await interaction.deferReply();
+
+            if (interaction.options.getBoolean('web')) {
+                return interaction.editReply(`${SITE_URL}/s/discord/${interaction.guildId}`);
+            }
 
             const global = interaction.options.getBoolean('global') ?? false;
             const leaderboard = global
@@ -203,6 +232,88 @@ const commands = [
             });
         }
 
+    },
+
+    {
+        /**
+         * Comando Replay
+         * Riascolta la clip del round, una volta per round. Ephemeral apposta: in chat
+         * restano solo le risposte, non i "replaying".
+         */
+        data: new SlashCommandBuilder()
+            .setName('replay')
+            .setDescription('Plays the current clip again (once per round)'),
+
+        async execute(interaction) {
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            try {
+                const error = await GameManager.replay(interaction.guildId);
+                await interaction.editReply(error ?? '🔁 Replaying the clip.');
+            } catch (err) {
+                console.error('[replay]', err);
+                await interaction.editReply('Replay failed.');
+            }
+        }
+    },
+
+    {
+        /**
+         * Comando Card
+         * Link alla card del giocatore sul sito (id casuale, raggiungibile solo dal link)
+         */
+        data: new SlashCommandBuilder()
+            .setName('card')
+            .setDescription('Get the link to your player card'),
+
+        async execute(interaction) {
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            const cardId = await database.getCardId(interaction.user.id, interaction.guildId);
+            if (!cardId) return interaction.editReply('No card yet: score your first point in a game!');
+            await interaction.editReply(
+                `Your card: ${PUBLIC_URL}/c/${cardId}\n` +
+                'Paste it in a channel to show it off. Only people with the link can open it.'
+            );
+        }
+    },
+
+    {
+        /**
+         * Comando Daily
+         * Sfida del giorno: 5 brani uguali per tutti i server, una partita al giorno
+         */
+        data: new SlashCommandBuilder()
+            .setName('daily')
+            .setDescription("Plays today's challenge: 5 songs, same for every server"),
+
+        async execute(interaction) {
+            await interaction.deferReply();
+            // il canale vocale si controlla PRIMA di prenotare: altrimenti chi lancia il
+            // comando fuori dal vocale brucerebbe la daily di oggi per tutto il server
+            if (!GameManager.voiceChannelOf(interaction)) {
+                return interaction.editReply(GameManager.JOIN_VOICE_FIRST);
+            }
+            if (GameManager.isGameActive(interaction.guildId)) {
+                return interaction.editReply('A game is already running here! Use `/quiz_stop` first.');
+            }
+
+            const date = daily.today();
+            let claimed = false;
+            try {
+                if (!(await daily.claimDailyPlay(date, 'discord', interaction.guildId))) {
+                    return interaction.editReply(
+                        `Today's challenge was already played here. See how everyone did: ${SITE_URL}/daily`
+                    );
+                }
+                claimed = true;
+                const tracks = await daily.getDailyTracks(date);
+                const started = await GameManager.startGame(interaction, { daily: { date, tracks } });
+                if (!started) await daily.releaseDailyPlay(date, 'discord', interaction.guildId);
+            } catch (error) {
+                console.error('[daily]', error);
+                if (claimed) await daily.releaseDailyPlay(date, 'discord', interaction.guildId).catch(() => {});
+                await interaction.editReply("Couldn't start today's challenge.");
+            }
+        }
     },
 ];
 

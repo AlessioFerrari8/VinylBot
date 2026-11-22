@@ -9,8 +9,13 @@ const path = require('path');
 const database = require('../db/firestore');
 const YouTube = require('./YouTubeSearch');
 const RoundHandler = require('./RoundHandler');
-const spotify = require('../spotify/client');
 const LocalMusicManager = require('./LocalMusicManager');
+const AiOpponent = require('./AiOpponent');
+const { buildQuestion, isCorrectAnswer } = require('./questions');
+const {
+    MAX_ROUNDS, preparePool, loadPool, validateSource, describeSource,
+    avoidSetFor, pickTrack,
+} = require('./trackPool');
 
 /** @type {Map<string, Object>} Stato di gioco per canale Slack (channelId -> gameState) */
 const games = new Map();
@@ -19,104 +24,23 @@ const MUSIC_DIR = path.join(__dirname, '../music');
 const localMusic = new LocalMusicManager(MUSIC_DIR);
 localMusic.loadSongs();
 
-const MAX_ROUNDS = 10;
-
-/** @type {Map<string, string[]>} channelId -> titoli usciti nelle partite recenti */
-const recentTitles = new Map();
-
-// Quante canzoni ricordare per canale tra una partita e l'altra: due partite piene, così
-// rigiocare subito lo stesso artista dà un set diverso invece delle solite canzoni.
-const RECENT_MEMORY = MAX_ROUNDS * 2;
-
 /**
  * Escapa i caratteri speciali di Slack prima di interpolare testo utente in un messaggio
  * non-ephemeral: senza questo, un artistName tipo "<!channel>" o "<!here>" verrebbe
  * interpretato da Slack come mention broadcast, permettendo di pingare tutto il canale.
  */
 function escapeSlackText(text) {
-    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 /**
- * Ripulisce un titolo da suffissi tipo "- Remastered 2009" o "(Live)": stessa logica
- * usata per il confronto in isCorrectGuess, applicata già in fase di storage così hint
- * e messaggi mostrano sempre il titolo pulito, non il nome grezzo restituito da Spotify.
- */
-function cleanTitle(title) {
-    return title
-        .replace(/\(.*?\)|\[.*?\]/g, '')
-        .replace(/[-–—].*/g, '')
-        .trim()
-        .replace(/\s+/g, ' ');
-}
-
-/** Chiave di confronto tra tracce: la stessa canzone compare più volte con nomi diversi. */
-function trackKey(track) {
-    return cleanTitle(track.name).toLowerCase();
-}
-
-/**
- * Toglie i doppioni dal pool. La search Spotify restituisce la stessa canzone più volte
- * (album diversi, remaster, versioni live) come track distinte: senza dedup il pool è
- * molto più piccolo di quanto sembri e la partita ripropone sempre gli stessi brani.
- */
-function dedupeTracks(tracks) {
-    const seen = new Set();
-    return tracks.filter(track => {
-        const key = trackKey(track);
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-    });
-}
-
-/** Segna una canzone come "appena uscita" su questo canale, per le partite successive. */
-function rememberTrack(channelId, track) {
-    const key = trackKey(track);
-    const previous = (recentTitles.get(channelId) || []).filter(k => k !== key);
-    recentTitles.set(channelId, [key, ...previous].slice(0, RECENT_MEMORY));
-}
-
-/**
- * Sceglie la prossima canzone: mai una già uscita in questa partita e, a parità di
- * scelta, preferisce quelle che non sono uscite nemmeno nelle partite recenti sullo
- * stesso canale. Se il pool si esaurisce si riparte da capo invece di bloccare il gioco.
- * @returns {Object} track Spotify
- */
-function pickTrack(channelId, gameState) {
-    const played = new Set(gameState.playedTracks.map(trackKey));
-    let pool = gameState.tracks.filter(track => !played.has(trackKey(track)));
-    if (!pool.length) {
-        // Pool esaurito (artista con meno brani dei round): si ricomincia il giro, ma
-        // l'ultima canzone resta esclusa, altrimenti sul cambio di giro uscirebbe due
-        // volte di fila. Se l'artista ha un solo brano non c'è alternativa.
-        const last = gameState.playedTracks[gameState.playedTracks.length - 1];
-        gameState.playedTracks = last ? [last] : [];
-        pool = last ? gameState.tracks.filter(track => trackKey(track) !== trackKey(last)) : gameState.tracks;
-        if (!pool.length) pool = gameState.tracks;
-    }
-
-    // avoidTitles è la fotografia scattata a inizio partita, non la mappa viva: leggendo
-    // recentTitles ad ogni round la partita in corso eroderebbe la propria memoria
-    // (ogni canzone nuova espelle la più vecchia), e a metà partita i brani di due
-    // partite fa tornerebbero pescabili.
-    const fresh = pool.filter(track => !gameState.avoidTitles.has(trackKey(track)));
-    if (fresh.length) pool = fresh;
-
-    const track = pool[Math.floor(Math.random() * pool.length)];
-    gameState.playedTracks.push(track);
-    rememberTrack(channelId, track);
-    return track;
-}
-
-/**
- * Prova a ottenere un estratto audio per una track Spotify. Se Spotify/YouTube non
- * hanno risultati, ripiega su una canzone locale casuale — slegata dalla track
- * richiesta, ma sempre una canzone vera da far indovinare.
- * @param {Object} track - Oggetto track Spotify (name, artists[])
+ * Prova a ottenere un estratto audio per una track. Se non c'e' audio ripiega su una
+ * canzone locale casuale, ma solo in modalita' "song" fuori dalla sfida del giorno: in
+ * "artist" e "year" il file locale non ha ne' artista ne' anno affidabili, e nella
+ * daily tutti devono sentire gli stessi brani.
  * @returns {Promise<{filePath: string, isTemp: boolean, currentSong: Object}|null>}
  */
-async function resolveTrackAudio(track) {
+async function resolveTrackAudio(track, gameState) {
     const query = `${track.name} ${track.artists[0].name}`;
     console.log('[GameManager] Searching for:', query);
     try {
@@ -124,10 +48,11 @@ async function resolveTrackAudio(track) {
         return {
             filePath: clip.filePath,
             isTemp: true,
-            currentSong: { title: cleanTitle(track.name), artist: track.artists[0].name, source: clip.source },
+            currentSong: buildQuestion(track, gameState.mode, clip.source),
         };
     } catch (error) {
-        console.warn('[GameManager] Estratto non disponibile, provo i file locali:', error.message);
+        console.warn('[GameManager] Estratto non disponibile:', error.message);
+        if (gameState.mode !== 'song' || gameState.fixedOrder) return null;
 
         const randomSong = localMusic.getRandomSong();
         if (!randomSong) return null;
@@ -135,9 +60,27 @@ async function resolveTrackAudio(track) {
         return {
             filePath: randomSong.filePath,
             isTemp: false,
-            currentSong: { title: cleanTitle(randomSong.name), artist: 'Local', source: 'local' },
+            currentSong: buildQuestion({ name: randomSong.name, artists: [{ name: 'Local' }] }, 'song', 'local'),
         };
     }
+}
+
+/** Prova qualche traccia prima di arrendersi: una sola senza audio non blocca la partita. */
+async function nextPlayableAudio(channelId, gameState) {
+    const MAX_TRACK_ATTEMPTS = 3;
+    for (let attempt = 0; attempt < MAX_TRACK_ATTEMPTS; attempt++) {
+        const track = pickTrack(channelId, gameState);
+        if (!track) return null; // sfida del giorno: brani finiti
+        const audio = await resolveTrackAudio(track, gameState);
+        if (audio) return audio;
+    }
+    return null;
+}
+
+function roundPrompt(mode) {
+    if (mode === 'artist') return 'Guess the artist! 🎤';
+    if (mode === 'year') return 'Guess the release year! 📅';
+    return 'Guess the song! 🎵';
 }
 
 /**
@@ -159,20 +102,36 @@ async function postClip(client, channelId, audio, comment) {
 }
 
 /**
- * Avvia una nuova partita con i brani top di un artista Spotify.
- * @param {Object} params - { client, channelId, teamId, artistName }
+ * Avvia una partita.
+ * @param {Object} params - { client, channelId, teamId, source, mode, opponent, daily }
+ *   source: { artist?, genre?, decade? } | daily: { date, tracks }
+ * @returns {Promise<boolean>} true se la partita e' partita
  */
-async function startGame({ client, channelId, teamId, artistName }) {
-    const artist = await spotify.searchArtist(artistName);
-    if (!artist) {
-        await client.chat.postMessage({ channel: channelId, text: `Artist not found: *${escapeSlackText(artistName)}*` });
-        return;
+async function startGame({ client, channelId, teamId, source = {}, mode = 'song', opponent = null, daily = null }) {
+    const fail = async text => {
+        await client.chat.postMessage({ channel: channelId, text });
+        return false;
+    };
+
+    if (games.has(channelId)) {
+        return fail('A game is already running in this channel! Use `/vinylbot-quiz_stop` first.');
+    }
+    if (opponent && !AiOpponent.isConfigured()) {
+        return fail("The AI opponent isn't configured on this bot.");
+    }
+    if (!daily) {
+        const invalid = validateSource(source, mode);
+        if (invalid) return fail(invalid);
     }
 
-    const tracks = dedupeTracks(await spotify.getArtistTracks(artist));
-    if (!tracks.length) {
-        await client.chat.postMessage({ channel: channelId, text: `No tracks found for *${escapeSlackText(artistName)}*` });
-        return;
+    let tracks;
+    if (daily) {
+        tracks = daily.tracks;
+    } else {
+        const raw = await loadPool(source);
+        if (raw === null) return fail(`Artist not found: *${escapeSlackText(source.artist)}*`);
+        tracks = preparePool(raw, mode);
+        if (!tracks.length) return fail(`No tracks found for *${escapeSlackText(describeSource(source))}*`);
     }
 
     const gameState = {
@@ -180,23 +139,36 @@ async function startGame({ client, channelId, teamId, artistName }) {
         currentSong: null,
         tracks,
         playedTracks: [],
-        avoidTitles: new Set(recentTitles.get(channelId) || []),
+        avoidTitles: daily ? new Set() : avoidSetFor(channelId),
+        fixedOrder: Boolean(daily),
+        maxRounds: daily ? tracks.length : MAX_ROUNDS,
+        mode: daily ? 'song' : mode,
+        sourceLabel: daily ? null : describeSource(source),
+        opponent,          // null | 'easy' | 'medium' | 'hard'
+        aiScore: 0,
+        humanScore: 0,
+        daily: daily?.date ?? null,
         roundNumber: 1,
     };
 
-    const track = pickTrack(channelId, gameState);
-    const audio = await resolveTrackAudio(track);
-    if (!audio) {
-        await client.chat.postMessage({ channel: channelId, text: 'No results found!' });
-        return;
-    }
-
-    await postClip(client, channelId, audio, 'Round 1 - Guess the song! 🎵');
-
-    gameState.currentSong = audio.currentSong;
+    // prenoto il canale subito: due /quiz_start ravvicinati non devono avviare due
+    // partite mentre la prima sta ancora cercando l'audio
     games.set(channelId, gameState);
 
+    const audio = await nextPlayableAudio(channelId, gameState);
+    if (!audio) {
+        games.delete(channelId);
+        return fail("Couldn't find any playable song right now, try another artist, genre or decade.");
+    }
+
+    gameState.currentSong = audio.currentSong;
+
+    const title = daily ? "📅 *Today's challenge* — " : '';
+    const vsAi = opponent ? ` — vs 🤖 AI (${opponent})` : '';
+    await postClip(client, channelId, audio, `${title}Round 1/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}${vsAi}`);
+
     RoundHandler.startRound({ client, channelId, gameManager: module.exports, gameState });
+    return true;
 }
 
 /**
@@ -207,41 +179,51 @@ function stopGame(channelId) {
     games.delete(channelId);
 }
 
+async function endGame(client, channelId, gameState) {
+    let text;
+    if (gameState.opponent) {
+        text = `🤖 *Humans ${gameState.humanScore} — AI ${gameState.aiScore}*`;
+    } else {
+        const scores = await database.getLeaderboard(gameState.teamId);
+        text = scores.length
+            ? scores.slice(0, 10).map(([userId, points], i) => `${i + 1}. <@${userId}> — ${points} points`).join('\n')
+            : 'No scores yet!';
+    }
+    const dailyLink = gameState.daily && process.env.SITE_URL
+        ? `\n\nEveryone's results for today: ${process.env.SITE_URL}/daily`
+        : '';
+    await client.chat.postMessage({
+        channel: channelId,
+        text: `🎮 *Game Over!*\n\n🏆 *Final Leaderboard*\n${text}${dailyLink}`,
+    });
+    stopGame(channelId);
+}
+
 /**
- * Avanza al round successivo con una canzone diversa dalla playlist corrente.
+ * Avanza al round successivo.
  */
 async function nextRound({ client, channelId }) {
     const gameState = games.get(channelId);
     if (!gameState) return;
 
-    if (gameState.roundNumber >= MAX_ROUNDS) {
-        const scores = await database.getLeaderboard(gameState.teamId);
-        const text = scores.length
-            ? scores.map(([userId, points], i) => `${i + 1}. <@${userId}> — ${points} points`).join('\n')
-            : 'No scores yet!';
-
-        await client.chat.postMessage({
-            channel: channelId,
-            text: `🎮 *Game Over!*\n\n🏆 *Final Leaderboard*\n${text}`,
-        });
-        stopGame(channelId);
+    if (gameState.roundNumber >= gameState.maxRounds) {
+        await endGame(client, channelId, gameState);
         return;
     }
 
     RoundHandler.stopRound(channelId);
 
-    // Prova qualche traccia diversa prima di arrendersi: una singola track senza audio
-    // disponibile (né Spotify né YouTube né locale) non deve bloccare l'intera partita.
-    const MAX_TRACK_ATTEMPTS = 3;
-    let audio = null;
-    for (let attempt = 0; attempt < MAX_TRACK_ATTEMPTS && !audio; attempt++) {
-        audio = await resolveTrackAudio(pickTrack(channelId, gameState));
-    }
-
+    const audio = await nextPlayableAudio(channelId, gameState);
+    // la partita puo' essere stata fermata mentre si cercava l'audio
+    if (games.get(channelId) !== gameState) return;
     if (!audio) {
+        if (gameState.fixedOrder) {
+            await endGame(client, channelId, gameState);
+            return;
+        }
         await client.chat.postMessage({
             channel: channelId,
-            text: "Couldn't find any playable song for this artist right now — ending the game.",
+            text: "Couldn't find any playable song right now — ending the game.",
         });
         stopGame(channelId);
         return;
@@ -250,51 +232,33 @@ async function nextRound({ client, channelId }) {
     gameState.roundNumber += 1;
     gameState.currentSong = audio.currentSong;
 
-    await postClip(client, channelId, audio, `Round ${gameState.roundNumber} - Guess the song! 🎵`);
+    await postClip(client, channelId, audio, `Round ${gameState.roundNumber}/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}`);
 
     RoundHandler.startRound({ client, channelId, gameManager: module.exports, gameState });
 }
 
 /**
- * Controlla se la risposta combacia col titolo della canzone corrente. Volutamente
- * sincrona (nessun await): RoundHandler la usa come lock atomico per evitare che due
- * risposte corrette quasi simultanee vengano processate entrambe.
- * @returns {boolean}
+ * Controlla la risposta. Volutamente sincrona (nessun await): RoundHandler la usa come
+ * lock atomico per evitare che due risposte corrette quasi simultanee vengano
+ * processate entrambe.
  */
 function isCorrectGuess(guess, channelId) {
     const gameState = games.get(channelId);
-    if (!gameState) return false;
-
-    const toGuess = gameState.currentSong.title;
-
-    const clean = str => str
-        .toLowerCase()
-        .replace(/\(.*\)|\[.*\]/g, "")
-        .replace(/[-–—].*/g, "")
-        .replace(/[''´`]/g, "'")
-        .replace(/[.,!?;:]/g, "")
-        .trim()
-        .replace(/\s+/g, ' ');
-
-    const cleanGuess = clean(guess);
-    const cleanToGuess = clean(toGuess);
-
-    if (cleanGuess === cleanToGuess) return true;
-
-    const mainTitle = cleanToGuess.split(/[-–—]/)[0].trim();
-    if (cleanGuess === mainTitle) return true;
-
-    return false;
+    return gameState ? isCorrectAnswer(guess, gameState.currentSong) : false;
 }
 
 function getToGuess(channelId) {
     const gameState = games.get(channelId);
-    return gameState ? gameState.currentSong.title : null;
+    return gameState?.currentSong ? gameState.currentSong.answer : null;
 }
 
 function getCurrentSong(channelId) {
     const gameState = games.get(channelId);
     return gameState ? gameState.currentSong : null;
+}
+
+function getGameState(channelId) {
+    return games.get(channelId) ?? null;
 }
 
 function isGameActive(channelId) {
@@ -307,6 +271,6 @@ function getTeamId(channelId) {
 }
 
 module.exports = {
-    startGame, stopGame, nextRound, isCorrectGuess,
-    getToGuess, getCurrentSong, isGameActive, getTeamId,
+    startGame, stopGame, nextRound, isCorrectGuess, getToGuess, getCurrentSong,
+    getGameState, isGameActive, getTeamId, escapeSlackText,
 };

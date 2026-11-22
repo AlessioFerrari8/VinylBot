@@ -1,6 +1,7 @@
 // db/firestore.js
 // Stesso progetto Firebase del bot Discord: i doc id sono namespaced per workspace/utente
 // (teamId Slack vs guildId Discord non collidono mai), quindi condividere la collection è sicuro.
+const crypto = require('crypto');
 const admin = require('firebase-admin');
 
 let serviceAccount;
@@ -30,32 +31,57 @@ function scoreDocId(teamId, userId) {
     return `${teamId}_${userId}`;
 }
 
+const scoresVsAiCollection = db.collection('slack_scores_vs_ai');
+const guessesCollection = db.collection('guesses');
+
+/** Id casuale per il link della card: 12 byte -> 16 caratteri, non indovinabile. */
+function newCardId() {
+    return crypto.randomBytes(12).toString('base64url');
+}
+
 /**
- * Aggiunge un punto al punteggio di un utente in un workspace (transazione atomica)
+ * Aggiunge un punto (transazione atomica). Contro l'AI i punti vanno in una
+ * collection a parte, per non mescolare le classifiche tra umani.
+ * @param {Object} profile - { name, serverName, vsAi } (nome e workspace servono al sito)
  */
-async function addPoint(userId, teamId) {
-    const userRef = scoresCollection.doc(scoreDocId(teamId, userId));
+async function addPoint(userId, teamId, { name, serverName, vsAi = false } = {}) {
+    const collection = vsAi ? scoresVsAiCollection : scoresCollection;
+    const userRef = collection.doc(scoreDocId(teamId, userId));
+    const profile = { ...(name && { name }), ...(serverName && { serverName }) };
 
     await db.runTransaction(async (transaction) => {
         const doc = await transaction.get(userRef);
 
         if (!doc.exists) {
             transaction.set(userRef, {
-                userId, teamId,
-                points: 1, streak: 1, maxStreak: 1
+                userId, teamId, points: 1, streak: 1, maxStreak: 1, cardId: newCardId(), ...profile,
             });
         } else {
             const data = doc.data();
             const newStreak = (data.streak || 0) + 1;
-            const newMaxStreak = Math.max(newStreak, data.maxStreak || 0);
-
             transaction.update(userRef, {
                 points: (data.points || 0) + 1,
                 streak: newStreak,
-                maxStreak: newMaxStreak
+                maxStreak: Math.max(newStreak, data.maxStreak || 0),
+                ...profile,
+                ...(!data.cardId && { cardId: newCardId() }),
+            });
+        }
+
+        // un evento per punto: le classifiche settimanali/mensili si calcolano da qui
+        if (!vsAi) {
+            transaction.set(guessesCollection.doc(), {
+                platform: 'slack', scopeId: teamId, userId, name: name ?? null,
+                at: admin.firestore.FieldValue.serverTimestamp(),
             });
         }
     });
+}
+
+/** Id della card di un giocatore, per /vinylbot-card. */
+async function getCardId(userId, teamId) {
+    const doc = await scoresCollection.doc(scoreDocId(teamId, userId)).get();
+    return doc.exists ? doc.data().cardId ?? null : null;
 }
 
 /**
@@ -125,14 +151,16 @@ async function getMaxStreak(userId, teamId) {
 /**
  * Azzera lo streak di un utente in un workspace
  */
-async function resetStreak(userId, teamId) {
+async function resetStreak(userId, teamId, { vsAi = false } = {}) {
     // set+merge invece di update: un utente che sbaglia la primissima risposta
     // non ha ancora un documento, update() fallirebbe con NOT_FOUND
-    await scoresCollection.doc(scoreDocId(teamId, userId)).set({ userId, teamId, streak: 0 }, { merge: true });
+    const collection = vsAi ? scoresVsAiCollection : scoresCollection;
+    await collection.doc(scoreDocId(teamId, userId)).set({ userId, teamId, streak: 0 }, { merge: true });
 }
 
 module.exports = {
     addPoint,
+    getCardId,
     getScore,
     getLeaderboard,
     getGlobalLeaderboard,

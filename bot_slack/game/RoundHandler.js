@@ -5,62 +5,35 @@
  */
 
 const database = require('../db/firestore');
+const daily = require('../db/daily');
+const { HINT_SCHEDULE_MS, buildHints, revealLabel, isCorrectAnswer } = require('./questions');
+const AiOpponent = require('./AiOpponent');
+const names = require('./names');
 
 /** @type {Map<string, Object>} Round attivi per canale Slack */
 const activeRounds = new Map();
 
 const ROUND_MS = 30000;
 
-// Hint progressivi invece di uno solo: il primo dà le iniziali, i successivi svelano
-// lettere sparse nel mezzo. L'ultimo cade con qualche secondo di margine sulla fine del
-// round, così resta il tempo di scrivere la risposta.
-const HINT_SCHEDULE_MS = [10000, 18000, 24000];
-
-// Quota (cumulativa) delle lettere nascoste svelata a ogni hint: il primo è solo iniziali.
-const HINT_REVEAL_RATIO = [0, 0.35, 0.6];
-
 /**
- * Maschera il titolo lasciando visibili solo i caratteri agli indici in `revealed`.
- * Gli underscore sono escapati perché su Slack `_testo_` diventa corsivo.
+ * Chiude il round a favore di chi ha risposto. Tutto sincrono dal controllo al
+ * settaggio di roundEnded: se due risposte giuste arrivano quasi insieme, la seconda
+ * trova gia' true. Vale anche per l'AI, che passa da qui.
+ * @returns {boolean} false se il round era gia' chiuso
  */
-function maskTitle(chars, revealed) {
-    return chars.map((ch, i) => (ch === ' ' ? ' ' : revealed.has(i) ? ch : '\\_')).join('');
+function claimRound(channelId, round) {
+    if (round.roundEnded) return false;
+    round.roundEnded = true;
+    round.hintTimeouts.forEach(clearTimeout);
+    clearTimeout(round.endTimeout);
+    if (activeRounds.get(channelId) === round) activeRounds.delete(channelId);
+    return true;
 }
 
-/**
- * Prepara la sequenza di hint per un titolo. Sempre visibili: spazi, punteggiatura e
- * l'iniziale di ogni parola; le altre lettere vengono svelate in ordine casuale, così
- * gli hint successivi riempiono buchi sparsi invece di scoprire il titolo da sinistra.
- * @returns {string[]} un hint per ogni soglia di HINT_SCHEDULE_MS
- */
-function buildHints(title) {
-    const chars = [...title];
-    const revealed = new Set();
-    const maskable = [];
-
-    let wordStart = true;
-    chars.forEach((ch, i) => {
-        if (ch === ' ') { wordStart = true; return; }
-        if (!/[\p{L}\p{N}]/u.test(ch)) { revealed.add(i); return; }
-        if (wordStart) { revealed.add(i); wordStart = false; return; }
-        maskable.push(i);
-    });
-
-    for (let i = maskable.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [maskable[i], maskable[j]] = [maskable[j], maskable[i]];
-    }
-
-    // revealed viene mutato a ogni giro: gli hint sono cumulativi, una lettera già
-    // svelata non torna coperta.
-    const hints = HINT_REVEAL_RATIO.map(ratio => {
-        maskable.slice(0, Math.floor(maskable.length * ratio)).forEach(i => revealed.add(i));
-        return maskTitle(chars, revealed);
-    });
-
-    // Su titoli corti due soglie possono svelare le stesse lettere: evito di postare
-    // due volte di fila un hint identico.
-    return hints.filter((hint, i) => i === 0 || hint !== hints[i - 1]);
+function reveal(question) {
+    return question.mode === 'song'
+        ? `*${question.title}* by _${question.artist}_`
+        : `*${question.answer}* (${question.title} by _${question.artist}_)`;
 }
 
 /**
@@ -78,8 +51,8 @@ function startRound({ client, channelId, gameManager, gameState }) {
 
     // Gli hint sono calcolati una volta sola a inizio round: ricalcolarli a ogni scadenza
     // rimescolerebbe le posizioni casuali e un hint potrebbe "ricoprire" lettere già viste.
-    const currentSong = gameManager.getCurrentSong(channelId);
-    const hints = currentSong ? buildHints(currentSong.title) : [];
+    const question = gameState.currentSong;
+    const hints = buildHints(question);
 
     hints.forEach((hint, index) => {
         round.hintTimeouts.push(setTimeout(() => {
@@ -88,26 +61,33 @@ function startRound({ client, channelId, gameManager, gameState }) {
                 channel: channelId,
                 text: `💡 *Hint ${index + 1}/${hints.length}:* ${hint}`,
             }).catch(err => console.error('[RoundHandler] hint postMessage failed:', err.message));
+
+            if (gameState.opponent) {
+                AiOpponent.play({ gameState, question, hint, hintIndex: index })
+                    .then(guess => onAiGuess({ client, channelId, gameManager, gameState, round, question, guess }))
+                    .catch(err => console.warn('[AI] guess failed:', err.message));
+            }
         }, HINT_SCHEDULE_MS[index]));
     });
 
     // async dentro setTimeout: senza try/catch una singola await rigettata (Slack API
-    // rate-limit, Firestore giù...) sarebbe una unhandled rejection che crasha l'intero
-    // processo, non solo il round/canale coinvolto.
+    // rate-limit, Firestore giù...) sarebbe una unhandled rejection che salta il
+    // nextRound e lascia la partita appesa.
     round.endTimeout = setTimeout(async () => {
         try {
             if (round.roundEnded) return;
             round.roundEnded = true;
+            round.hintTimeouts.forEach(clearTimeout);
             activeRounds.delete(channelId);
 
             for (const userId of round.guessers) {
-                await database.resetStreak(userId, gameState.teamId);
+                await database.resetStreak(userId, gameState.teamId, { vsAi: Boolean(gameState.opponent) });
             }
 
-            const toGuess = gameManager.getToGuess(channelId);
-            if (toGuess) {
-                await client.chat.postMessage({ channel: channelId, text: `Time's up! The song was *${toGuess}*` });
-            }
+            await client.chat.postMessage({
+                channel: channelId,
+                text: `Time's up! The ${revealLabel(question)} was ${reveal(question)}`,
+            });
             await gameManager.nextRound({ client, channelId });
         } catch (err) {
             console.error('[RoundHandler] endTimeout failed:', err);
@@ -117,12 +97,28 @@ function startRound({ client, channelId, gameManager, gameState }) {
     activeRounds.set(channelId, round);
 }
 
+/** L'AI ha una risposta pronta: la scrive in chat e, se e' giusta e arriva prima, vince. */
+async function onAiGuess({ client, channelId, gameManager, gameState, round, question, guess }) {
+    if (!guess || round.roundEnded) return;
+    // testo generato: "<!channel>" pingerebbe tutto il canale
+    await client.chat.postMessage({ channel: channelId, text: `🤖 ${gameManager.escapeSlackText(guess)}` });
+    if (!isCorrectAnswer(guess, question) || !claimRound(channelId, round)) return;
+
+    gameState.aiScore += 1;
+    await client.chat.postMessage({
+        channel: channelId,
+        text: `🤖 The AI got it — ${reveal(question)}`,
+    });
+    await gameManager.nextRound({ client, channelId });
+}
+
 /**
  * Ferma il round corrente sul canale, se presente.
  */
 function stopRound(channelId) {
     const round = activeRounds.get(channelId);
     if (!round) return;
+    round.roundEnded = true;
     round.hintTimeouts.forEach(clearTimeout);
     clearTimeout(round.endTimeout);
     activeRounds.delete(channelId);
@@ -136,36 +132,35 @@ function stopRound(channelId) {
 async function handleMessage({ client, gameManager, channelId, userId, text }) {
     // Con l'evento message.channels arriva un messaggio da ogni canale pubblico del
     // workspace, non solo da quelli con un round attivo: questo controllo scarta la
-    // stragrande maggioranza in un singolo lookup, senza loggare (rumore inutile su
-    // un workspace grande — vedi bot_slack/README.md).
+    // stragrande maggioranza in un singolo lookup, senza loggare.
     const round = activeRounds.get(channelId);
     if (!round || round.roundEnded) return;
 
     round.guessers.add(userId);
 
-    // controllo sincrono, nessun await prima del lock: se due persone rispondono
-    // quasi in contemporanea, solo la prima arriva a settare roundEnded
-    const correct = gameManager.isCorrectGuess(text, channelId);
-    console.log(`[RoundHandler] Guess from ${userId}: "${text}" -> correct=${correct}, expected="${gameManager.getToGuess(channelId)}"`);
-    if (!correct) return;
+    // controllo sincrono, nessun await prima del lock
+    if (!gameManager.isCorrectGuess(text, channelId)) return;
+    if (!claimRound(channelId, round)) return;
 
-    round.roundEnded = true;
-    round.hintTimeouts.forEach(clearTimeout);
-    clearTimeout(round.endTimeout);
-    activeRounds.delete(channelId);
+    try {
+        const gameState = gameManager.getGameState(channelId);
+        if (!gameState) return;
+        const question = gameState.currentSong;
+        const name = await names.userName(client, userId);
+        await database.addPoint(userId, gameState.teamId, {
+            name, serverName: await names.teamName(client), vsAi: Boolean(gameState.opponent),
+        });
+        if (gameState.daily) await daily.addDailyPoint(gameState.daily, 'slack', userId, name);
+        gameState.humanScore += 1;
 
-    const teamId = gameManager.getTeamId(channelId);
-    await database.addPoint(userId, teamId);
-
-    const currentSong = gameManager.getCurrentSong(channelId);
-    if (currentSong) {
         await client.chat.postMessage({
             channel: channelId,
-            text: `The song was guessed by <@${userId}> — *${currentSong.title}* by _${currentSong.artist}_`,
+            text: `The ${revealLabel(question)} was guessed by <@${userId}> — ${reveal(question)}`,
         });
+        await gameManager.nextRound({ client, channelId });
+    } catch (err) {
+        console.error('[RoundHandler] correct-answer flow failed:', err);
     }
-
-    await gameManager.nextRound({ client, channelId });
 }
 
 module.exports = { startRound, stopRound, handleMessage };

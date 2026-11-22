@@ -5,17 +5,61 @@
  */
 
 const database = require('../db/firestore');
+const daily = require('../db/daily');
 const GameManager = require('../game/GameManager');
+const { GENRES, DECADES, validateSource } = require('../game/trackPool');
+
+const SITE_URL = process.env.SITE_URL || 'https://vinylbot.alessio.hackclub.app';
+const CARD_BASE_URL = process.env.CARD_BASE_URL || 'https://vinylbot-ds.alessio.hackclub.app';
+
+const MODES = ['song', 'artist', 'year'];
+const OPPONENTS = ['easy', 'medium', 'hard'];
+
+/**
+ * Slack non ha opzioni tipizzate come Discord: si leggono dal testo come chiave:valore
+ * (valori con spazi tra virgolette); quello che resta e' il nome dell'artista.
+ *   /vinylbot-quiz_start coldplay mode:year
+ *   /vinylbot-quiz_start genre:"indie rock" decade:2000 mode:artist opponent:hard
+ */
+function parseQuizArgs(text) {
+    const opts = {};
+    const rest = text
+        .replace(/[“”]/g, '"') // Slack su mobile trasforma le virgolette in tipografiche
+        .replace(/(\w+):(?:"([^"]*)"|(\S+))/g, (_, key, quoted, bare) => {
+            opts[key.toLowerCase()] = (quoted ?? bare).trim();
+            return '';
+        })
+        .trim();
+
+    return {
+        source: {
+            artist: rest || undefined,
+            genre: opts.genre?.toLowerCase() || undefined,
+            decade: opts.decade ? parseInt(opts.decade, 10) : undefined,
+        },
+        mode: MODES.includes(opts.mode) ? opts.mode : 'song',
+        opponent: OPPONENTS.includes(opts.opponent) ? opts.opponent : null,
+    };
+}
+
+const USAGE = [
+    'Usage: `/vinylbot-quiz_start <artist>` or with options:',
+    `• \`genre:<name>\` — one of: ${GENRES.join(', ')} (quote names with spaces: \`genre:"indie rock"\`)`,
+    `• \`decade:<year>\` — ${DECADES.join(', ')}`,
+    '• `mode:song|artist|year` (what to guess)',
+    '• `opponent:easy|medium|hard` (play against the AI)',
+].join('\n');
 
 function register(app) {
     app.command('/vinylbot-quiz_start', async ({ command, ack, client }) => {
         await ack();
-        const artistName = command.text.trim();
+        const args = parseQuizArgs(command.text.trim());
 
-        if (!artistName) {
+        const invalid = validateSource(args.source, args.mode);
+        if (invalid) {
             await client.chat.postEphemeral({
                 channel: command.channel_id, user: command.user_id,
-                text: 'Usage: `/vinylbot-quiz_start <artist>`',
+                text: `${invalid}\n\n${USAGE}`,
             });
             return;
         }
@@ -29,7 +73,7 @@ function register(app) {
 
         try {
             await GameManager.startGame({
-                client, channelId: command.channel_id, teamId: command.team_id, artistName,
+                client, channelId: command.channel_id, teamId: command.team_id, ...args,
             });
         } catch (err) {
             console.error('[vinylbot-quiz_start]', err);
@@ -116,6 +160,49 @@ function register(app) {
             text: `🔥 Current streak: *${streak}*\n🏅 Best streak: *${maxStreak}*`,
         });
     });
+
+    app.command('/vinylbot-card', async ({ command, ack, client }) => {
+        await ack();
+        const cardId = await database.getCardId(command.user_id, command.team_id);
+        await client.chat.postEphemeral({
+            channel: command.channel_id, user: command.user_id,
+            text: cardId
+                ? `Your card: ${CARD_BASE_URL}/c/${cardId}\nPaste it in a channel to show it off. Only people with the link can open it.`
+                : 'No card yet: score your first point in a game!',
+        });
+    });
+
+    app.command('/vinylbot-daily', async ({ command, ack, client }) => {
+        await ack();
+        const { channel_id: channelId, team_id: teamId, user_id: userId } = command;
+        if (GameManager.isGameActive(channelId)) {
+            await client.chat.postEphemeral({
+                channel: channelId, user: userId,
+                text: 'A game is already running in this channel! Use `/vinylbot-quiz_stop` first.',
+            });
+            return;
+        }
+
+        const date = daily.today();
+        let claimed = false;
+        try {
+            if (!(await daily.claimDailyPlay(date, 'slack', teamId))) {
+                await client.chat.postEphemeral({
+                    channel: channelId, user: userId,
+                    text: `Today's challenge was already played in this workspace. See how everyone did: ${SITE_URL}/daily`,
+                });
+                return;
+            }
+            claimed = true;
+            const tracks = await daily.getDailyTracks(date);
+            const started = await GameManager.startGame({ client, channelId, teamId, daily: { date, tracks } });
+            if (!started) await daily.releaseDailyPlay(date, 'slack', teamId);
+        } catch (err) {
+            console.error('[vinylbot-daily]', err);
+            if (claimed) await daily.releaseDailyPlay(date, 'slack', teamId).catch(() => {});
+            await client.chat.postMessage({ channel: channelId, text: "Couldn't start today's challenge." });
+        }
+    });
 }
 
-module.exports = { register };
+module.exports = { register, parseQuizArgs };

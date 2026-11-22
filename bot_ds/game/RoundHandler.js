@@ -1,116 +1,137 @@
 const database = require('../db/firestore');
-const { EmbedBuilder } = require('discord.js');
+const daily = require('../db/daily');
+const { HINT_SCHEDULE_MS, buildHints, revealLabel, isCorrectAnswer } = require('./questions');
+const AiOpponent = require('./AiOpponent');
 
+const ROUND_MS = 30000;
 
-/** @type {*} Memorizza il collector di messaggi corrente per questo round */
-const activeCollectors = new Map();
+/** @type {Map<string, Object>} guildId -> round attivo */
+const activeRounds = new Map();
+
 /**
- * Avvia un nuovo round raccogliendo le risposte dei giocatori per 30 secondi
+ * Chiude il round a favore di chi ha risposto. Tutto sincrono dal controllo al
+ * settaggio di roundEnded: se due risposte giuste arrivano quasi insieme, la seconda
+ * trova gia' true. Vale anche per l'AI, che passa da qui.
+ * @returns {boolean} false se il round era gia' chiuso
+ */
+function claimRound(round) {
+    if (round.roundEnded) return false;
+    round.roundEnded = true;
+    round.hintTimeouts.forEach(clearTimeout);
+    round.collector.stop('correct');
+    return true;
+}
+
+function reveal(question) {
+    return question.mode === 'song'
+        ? `**${question.title}** by *${question.artist}*`
+        : `**${question.answer}** (${question.title} by *${question.artist}*)`;
+}
+
+/**
+ * Avvia un nuovo round: 30 secondi per rispondere in chat, con hint progressivi.
  * @param {Object} interaction - Oggetto interaction di Discord
- * @param {Object} gameManager - Istanza di GameManager per controllare le risposte e gestire il prossimo round
+ * @param {Object} gameManager - per controllare le risposte e passare al round dopo
  */
 async function startRound(interaction, gameManager, gameState) {
     const guildId = interaction.guildId;
+    stopRound(guildId);
 
-    // Se c'è già un collector per questo server, fermalo prima di iniziarne uno nuovo
-    if (activeCollectors.has(guildId)) {
-        activeCollectors.get(guildId).stop('new_round_started');
-    }
-    // aspetto che qualcuno scriva in chat per 30 sec
-    const collector = interaction.channel.createMessageCollector({ time: 30000 })
+    const collector = interaction.channel.createMessageCollector({ time: ROUND_MS });
+    const round = { collector, roundEnded: false, hintTimeouts: [] };
+    activeRounds.set(guildId, round);
 
-    // lock del round: due risposte corrette quasi simultanee arrivano entrambe fino a
-    // qui prima che la prima abbia finito di processarsi, se il controllo fosse
-    // asincrono. isCorrectGuess() e' sincrona apposta, quindi il blocco che va dal
-    // controllo di roundEnded al settaggio a true gira tutto d'un fiato, senza await
-    // in mezzo: la seconda risposta la trova gia' true.
-    let roundEnded = false;
+    // calcolati una volta sola: ricalcolarli rimescolerebbe le lettere gia' viste
+    const question = gameState.currentSong;
+    const hints = buildHints(question);
 
-    // HINT
-    const hintTimeout = setTimeout(() => {
-        const currentSong = gameManager.getCurrentSong(guildId)
-        if (currentSong) {
-            const title = currentSong.title;
-            const hint = title
-                .split(' ')
-                .map(w => w[0] + '\\_'.repeat(w.length - 1))
-                .join(' ');
-            
-            interaction.channel.send(`💡 **Hint:** ${hint}`);
-        }
-    }, 15000); // 15 secondi
+    hints.forEach((hint, index) => {
+        round.hintTimeouts.push(setTimeout(() => {
+            if (round.roundEnded) return;
+            interaction.channel.send(`💡 **Hint ${index + 1}/${hints.length}:** ${hint}`)
+                .catch(err => console.error('[RoundHandler] hint send failed:', err.message));
 
-    // messaggi ricevuti
+            if (gameState.opponent) {
+                AiOpponent.play({ gameState, question, hint, hintIndex: index })
+                    .then(guess => onAiGuess(interaction, gameManager, gameState, round, question, guess))
+                    .catch(err => console.warn('[AI] guess failed:', err.message));
+            }
+        }, HINT_SCHEDULE_MS[index]));
+    });
+
     collector.on('collect', async message => {
-        if (message.author.bot) return // ignoro bot
-        if (roundEnded) return // qualcun altro ha gia' indovinato in questo round
+        if (message.author.bot) return;
+        if (round.roundEnded) return;
 
-        // id utente e la sua guess
-        const userId = message.author.id
-        const guess = message.content
+        // controllo sincrono, nessun await prima del lock
+        if (!gameManager.isCorrectGuess(message.author.id, message.content, guildId)) return;
+        if (!claimRound(round)) return;
 
-        console.log(`[RoundHandler] Collected message from ${userId}: "${guess}"`);
+        try {
+            const userId = message.author.id;
+            const name = message.member?.displayName ?? message.author.globalName ?? message.author.username;
+            await database.addPoint(userId, guildId, {
+                name, serverName: gameState.serverName, vsAi: Boolean(gameState.opponent),
+            });
+            if (gameState.daily) await daily.addDailyPoint(gameState.daily, 'discord', userId, name);
+            gameState.humanScore += 1;
 
-        // controllo sincrono, nessun await prima del lock: se due persone rispondono
-        // giusto quasi insieme, solo la prima arriva a settare roundEnded
-        const correct = gameManager.isCorrectGuess(userId, guess, guildId);
-
-        if (!correct) {
-            console.log(`[RoundHandler] INCORRECT answer from ${userId}: "${guess}"`);
-            return;
+            await interaction.channel.send({
+                content: `The ${revealLabel(question)} was guessed by <@${userId}> — ${reveal(question)}`,
+                allowedMentions: { users: [userId] },
+            });
+            await gameManager.nextRound(interaction);
+        } catch (err) {
+            console.error('[RoundHandler] correct-answer flow failed:', err);
         }
-
-        // lock: da qui in poi qualsiasi altro 'collect' concorrente trova roundEnded true
-        roundEnded = true;
-        collector.stop('correct');
-
-        console.log(`[RoundHandler] CORRECT answer from ${userId}!`);
-        await database.addPoint(userId, guildId);
-
-        const currentSong = gameManager.getCurrentSong(guildId);
-        if (currentSong) {
-            interaction.channel.send(`The song was guessed by <@${userId}> **${currentSong.title}** by *${currentSong.artist}*`);
-        }
-        // vado al prossimo round
-        await gameManager.nextRound(interaction);
     });
 
     collector.on('end', async (collected, reason) => {
-        // spengo il timeout
-        clearTimeout(hintTimeout);
+        round.hintTimeouts.forEach(clearTimeout);
+        if (activeRounds.get(guildId) === round) activeRounds.delete(guildId);
+        if (reason !== 'time') return; // 'correct', 'stopped'
 
-        // Rimuoviamo il collector dalla Map quando finisce
-        activeCollectors.delete(guildId);
-
-        console.log(`[RoundHandler] Collector ended - reason: ${reason}`);
-        
-        if (reason !== 'correct' && reason !== 'stopped' && reason !== 'new_round_started') {
-            const losers = [...new Set(collected.map(m => m.author.id))];
+        // async dentro un listener: senza try/catch un errore qui salta il nextRound e
+        // la partita resta appesa col bot nel canale vocale
+        try {
+            round.roundEnded = true;
+            const losers = [...new Set(collected.filter(m => !m.author.bot).map(m => m.author.id))];
             for (const id of losers) {
-                await database.resetStreak(id, guildId);
+                await database.resetStreak(id, guildId, { vsAi: Boolean(gameState.opponent) });
             }
-            
-            const toGuess = gameManager.getToGuess(guildId);
-            if (toGuess) {
-                interaction.channel.send(`Time's up! The song was **${toGuess}**`);
-            }
+            await interaction.channel.send(`Time's up! The ${revealLabel(question)} was ${reveal(question)}`);
             await gameManager.nextRound(interaction);
+        } catch (err) {
+            console.error('[RoundHandler] end-of-round flow failed:', err);
         }
-    })
+    });
+}
 
-    // aggioro il collector
-    activeCollectors.set(guildId, collector);
+/** L'AI ha una risposta pronta: la scrive in chat e, se e' giusta e arriva prima, vince. */
+async function onAiGuess(interaction, gameManager, gameState, round, question, guess) {
+    if (!guess || round.roundEnded) return;
+    await interaction.channel.send({
+        content: `🤖 ${guess}`,
+        allowedMentions: { parse: [] }, // testo generato: niente @everyone o ping
+    });
+    if (!isCorrectAnswer(guess, question)) return;
+    if (!claimRound(round)) return;
+
+    gameState.aiScore += 1;
+    await interaction.channel.send(`🤖 The AI got it — ${reveal(question)}`);
+    await gameManager.nextRound(interaction);
 }
 
 /**
  * Ferma il round corrente e libera il message collector
  */
 function stopRound(guildId) {
-    const collector = activeCollectors.get(guildId);
-    if (collector) {
-        collector.stop('stopped');
-        activeCollectors.delete(guildId);
-    }
+    const round = activeRounds.get(guildId);
+    if (!round) return;
+    round.roundEnded = true;
+    round.hintTimeouts.forEach(clearTimeout);
+    activeRounds.delete(guildId);
+    round.collector.stop('stopped');
 }
 
-module.exports = { startRound, stopRound }
+module.exports = { startRound, stopRound };

@@ -3,36 +3,32 @@
  * Caratteristiche: connessione al canale vocale, stream audio, gestione round, tracciamento punteggi
  */
 
-const { joinVoiceChannel, getVoiceConnections, AudioPlayer, StreamType, entersState, VoiceConnectionStatus } = require('@discordjs/voice');
+const { joinVoiceChannel, entersState, VoiceConnectionStatus } = require('@discordjs/voice');
 const { createAudioPlayer, createAudioResource, AudioPlayerStatus } = require('@discordjs/voice');
+const path = require('path');
 const database = require('../db/firestore');
 const YouTube = require('./YouTubeSearch');
 const RoundHandler = require('./RoundHandler');
-const spotify = require('../spotify/client')
-const fs = require('fs')
-const path = require('path')
 const LocalMusicManager = require('./LocalMusicManager');
+const AiOpponent = require('./AiOpponent');
+const { buildQuestion, isCorrectAnswer } = require('./questions');
+const {
+    MAX_ROUNDS, preparePool, loadPool, validateSource, describeSource,
+    avoidSetFor, pickTrack,
+} = require('./trackPool');
 
 
-/** @type {Object|null} Stato attuale del gioco incluso connessione, player, canzoni e punteggi */
-// prima gestivo una singola partita, quindi se due server provavano a connettersi
-// solo uno andava
-const games = new Map()
+// una partita per server: prima ce n'era una sola globale e due server non potevano
+// giocare insieme
+/** @type {Map<string, Object>} guildId -> gameState */
+const games = new Map();
 
 
 const MUSIC_DIR = path.join(__dirname, '../music');
 const localMusic = new LocalMusicManager(MUSIC_DIR);
-localMusic.loadSongs();  // Carica le canzoni all'avvio
+localMusic.loadSongs();
 
 
-/**
- * Prova a ottenere l'audio per una track Spotify (Spotify preview / YouTube, a seconda
- * di DEPLOY_ENV — vedi YouTubeSearch.createAudioStreamSmart). Se lo stream non è
- * disponibile e ci sono file locali, ripiega su una canzone locale casuale — slegata
- * dalla track richiesta, ma sempre una canzone vera da far indovinare.
- * @param {Object} track - Oggetto track Spotify (name, artists[])
- * @returns {Promise<{resource, currentSong}|null>} null se non c'è nessuna sorgente disponibile
- */
 /**
  * Crea un AudioPlayer con i listener di base già agganciati. Fondamentale il listener
  * 'error': un player senza .on('error', ...) fa sì che un errore di stream/ffmpeg
@@ -46,27 +42,35 @@ function createPlayer() {
     player.on('stateChange', (old, newState) => {
         console.log(`[Player State] ${old.status} -> ${newState.status}`);
     });
-    player.on(AudioPlayerStatus.Playing, () => console.log('Audio is playing!'));
     player.on(AudioPlayerStatus.Idle, () => console.log('Audio idle'));
     return player;
 }
 
-async function resolveTrackAudio(track) {
-    console.log('Searching for:', `${track.name} ${track.artists[0].name}`);
+/**
+ * Prova a ottenere l'audio per una track (Spotify preview / iTunes / Deezer / YouTube,
+ * a seconda di DEPLOY_ENV — vedi YouTubeSearch.createAudioStreamSmart). Se lo stream
+ * non e' disponibile ripiega su una canzone locale casuale, ma solo in modalita' "song"
+ * fuori dalla sfida del giorno: in "artist" e "year" il file locale non ha ne' artista
+ * ne' anno affidabili, e nella daily tutti devono sentire gli stessi brani.
+ * @returns {Promise<{resource, currentSong, replay: () => Promise<Object>}|null>}
+ */
+async function resolveTrackAudio(track, gameState) {
+    const query = `${track.name} ${track.artists[0].name}`;
+    console.log('[GameManager] Searching for:', query);
     try {
-        const audioStream = await YouTube.createAudioStreamSmart(`${track.name} ${track.artists[0].name}`);
+        const audioStream = await YouTube.createAudioStreamSmart(query);
         return {
             resource: createAudioResource(audioStream.stream, { inputType: audioStream.type }),
-            currentSong: {
-                title: track.name,
-                artist: track.artists[0].name,
-                source: audioStream.source,
+            currentSong: buildQuestion(track, gameState.mode, audioStream.source),
+            // uno stream si consuma riproducendolo: per il replay se ne apre uno nuovo
+            replay: async () => {
+                const again = await YouTube.createAudioStreamSmart(query);
+                return createAudioResource(again.stream, { inputType: again.type });
             },
         };
     } catch (error) {
-        console.warn('[resolveTrackAudio] Stream non disponibile, provo i file locali:', error.message);
-
-        if (localMusic.songs.length === 0) return null;
+        console.warn('[GameManager] Stream non disponibile:', error.message);
+        if (gameState.mode !== 'song' || gameState.fixedOrder || localMusic.songs.length === 0) return null;
 
         const randomSong = localMusic.getRandomSong();
         const resource = localMusic.createAudioResourceFromFile(randomSong.filePath);
@@ -74,39 +78,84 @@ async function resolveTrackAudio(track) {
 
         return {
             resource,
-            currentSong: { title: randomSong.name, artist: 'Local', source: 'local' },
+            currentSong: buildQuestion({ name: randomSong.name, artists: [{ name: 'Local' }] }, 'song', 'local'),
+            replay: async () => localMusic.createAudioResourceFromFile(randomSong.filePath),
         };
     }
 }
 
-/**
- * Avvia una nuova partita con i brani top di un artista Spotify
- * Si connette al canale vocale, recupera i brani dell'artista e inizia a riprodurre una traccia casuale
- * @async
- * @param {Object} interaction - Oggetto interaction di Discord
- * @param {string} artistName - artista (es. The Beatles)
- * @param {string} userId - ID utente Discord che ha avviato la partita
- */
-async function startGame(interaction, artistName, userId) {
+/** Prova qualche traccia prima di arrendersi: una sola senza audio non blocca la partita. */
+async function nextPlayableAudio(guildId, gameState) {
+    const MAX_TRACK_ATTEMPTS = 3;
+    for (let attempt = 0; attempt < MAX_TRACK_ATTEMPTS; attempt++) {
+        const track = pickTrack(guildId, gameState);
+        if (!track) return null; // sfida del giorno: brani finiti
+        const audio = await resolveTrackAudio(track, gameState);
+        if (audio) return audio;
+    }
+    return null;
+}
 
-    // metto obbl per il momento la auth
-    if (!spotify.isAuthenticated(userId)) {
-        return interaction.editReply('You need to link your Spotify account first! Use `/auth`.');
+function roundPrompt(mode) {
+    if (mode === 'artist') return 'Guess the artist! 🎤';
+    if (mode === 'year') return 'Guess the release year! 📅';
+    return 'Guess the song! 🎵';
+}
+
+/** Canale vocale di chi ha lanciato il comando, null se non e' in vocale. */
+function voiceChannelOf(interaction) {
+    const guild = interaction.guild || interaction.client.guilds.cache.get(interaction.guildId);
+    return guild?.voiceStates.cache.get(interaction.user.id)?.channel ?? null;
+}
+
+const JOIN_VOICE_FIRST =
+    'Join a voice channel first, then run the command again: the bot plays the clip there and you type your guesses here.';
+
+/**
+ * Avvia una partita. Non serve piu' /auth: il quiz usa solo le credenziali client di
+ * Spotify, /auth resta per i comandi di controllo della riproduzione.
+ * @param {Object} interaction
+ * @param {Object} options - { source, mode, opponent, daily }
+ *   source: { artist?, genre?, decade? } | daily: { date, tracks }
+ * @returns {Promise<boolean>} true se la partita e' partita
+ */
+async function startGame(interaction, { source = {}, mode = 'song', opponent = null, daily = null }) {
+    const fail = async message => {
+        await interaction.editReply(message);
+        return false;
+    };
+
+    const guild = interaction.guild || interaction.client.guilds.cache.get(interaction.guildId);
+    if (!guild) return fail('Error: Could not access server.');
+
+    if (games.has(guild.id)) {
+        return fail('A game is already running here! Use `/quiz_stop` first.');
     }
 
-    // connessione a canale vocale
-    const guild = interaction.guild || interaction.client.guilds.cache.get(interaction.guildId)
+    if (opponent && !AiOpponent.isConfigured()) {
+        return fail("The AI opponent isn't configured on this bot.");
+    }
 
-    // errori vari
-    if (!guild) return interaction.editReply('Error: Could not access server.');
+    if (!daily) {
+        const invalid = validateSource(source, mode);
+        if (invalid) return fail(invalid);
+    }
 
-    const voiceState = guild.voiceStates.cache.get(userId);
-    const channel = voiceState?.channel;
+    const channel = voiceChannelOf(interaction);
+    if (!channel) return fail(JOIN_VOICE_FIRST);
 
-    // errori vari
-    if (!channel) return interaction.editReply('You must be in a voice channel!');
+    // Il pool si carica PRIMA di entrare nel canale vocale: se l'artista non esiste
+    // non ha senso far entrare e uscire il bot.
+    let tracks;
+    if (daily) {
+        tracks = daily.tracks;
+    } else {
+        const raw = await loadPool(source);
+        if (raw === null) return fail(`Artist not found: **${source.artist}**`);
+        tracks = preparePool(raw, mode);
+        if (!tracks.length) return fail(`No tracks found for **${describeSource(source)}**.`);
+    }
 
-    // connessione effettiva
     const connection = joinVoiceChannel({
         channelId: channel.id,
         guildId: guild.id,
@@ -114,84 +163,64 @@ async function startGame(interaction, artistName, userId) {
         selfDeaf: false,
         selfMute: false,
     });
-
-    console.log('Connection state:', connection.state.status);
-    connection.on('debug', msg => console.log('[Voice Debug]', msg));
     connection.on('error', err => console.error('[Voice Error]', err));
-    connection.on('stateChange', (old, newState) => {
-        console.log(`[Connection]: ${old.status} -> ${newState.status}`);
-    });
 
-    // devo aspettare che la connessione sia pronta, altrimenti rimane signalling
+    // senza aspettare Ready la connessione resta in signalling e l'audio non parte
     try {
         await entersState(connection, VoiceConnectionStatus.Ready, 30_000);
-        console.log('Connection ready!');
     } catch (err) {
-        console.error('Connection failed! Error:', err.message);
-        console.error('Connection state:', connection.state.status);
+        console.error('[startGame] Voice connection failed:', err.message);
         connection.destroy();
-        return interaction.editReply('Could not connect to voice channel! Check bot permissions.');
+        return fail('Could not connect to voice channel! Check bot permissions.');
     }
-
-    // Da qui in poi qualsiasi eccezione (Spotify down, rate-limit, stream non
-    // disponibile...) deve comunque liberare la connessione voice, altrimenti il bot
-    // resta agganciato al canale senza che games abbia una entry da ripulire.
-    let track, audio, tracks;
-    try {
-        // ottengo l'artista
-        const artist = await spotify.searchArtist(userId, artistName)
-        if (!artist) {
-            connection.destroy();
-            return interaction.editReply('Artist not found')
-        }
-
-        // ottengo le tracks
-        tracks = await spotify.getArtistTopTracks(userId, artistName)
-        if (!tracks) {
-            connection.destroy();
-            return interaction.editReply('Error: didn\'t find any track for the artist')
-        }
-
-        // scelgo una track random
-        track = tracks[Math.floor(Math.random() * tracks.length)];
-
-        audio = await resolveTrackAudio(track);
-        if (!audio) {
-            connection.destroy();
-            return interaction.editReply('No results found!');
-        }
-    } catch (err) {
-        console.error('[startGame] Failed before playback started:', err);
-        connection.destroy();
-        return interaction.editReply('Error starting game.');
-    }
-
-    // streammo la canzone
-    const player = createPlayer();
-
-    player.play(audio.resource)
-    connection.subscribe(player)
-    console.log('Player subscribed to connection');
-
-    await interaction.editReply(`Round 1 - Guess the song!`);
-
-    const guildId = interaction.guildId;
 
     const gameState = {
         connection,
-        player,
-        currentSong: audio.currentSong,
+        player: null,
+        currentSong: null,
         tracks,
-        userId,
-        scores: {},
-        playedTracks: [track],   // il round 1 va tracciato subito, altrimenti nextRound può ripescarlo
+        playedTracks: [],
+        avoidTitles: daily ? new Set() : avoidSetFor(guild.id),
+        fixedOrder: Boolean(daily),
+        maxRounds: daily ? tracks.length : MAX_ROUNDS,
+        mode: daily ? 'song' : mode,
+        sourceLabel: daily ? null : describeSource(source),
+        serverName: guild.name,
+        opponent,          // null | 'easy' | 'medium' | 'hard'
+        aiScore: 0,
+        humanScore: 0,
+        daily: daily?.date ?? null,
+        replay: null,
+        replayUsed: false,
         roundNumber: 1,
     };
-    games.set(guildId, gameState);
 
-    // per passarlo alla funzione startRound
-    // inizio il round
-    RoundHandler.startRound(interaction, module.exports, gameState)
+    // Da qui in poi qualsiasi eccezione (Spotify down, stream non disponibile...) deve
+    // comunque liberare la connessione voice, altrimenti il bot resta nel canale.
+    let audio = null;
+    try {
+        audio = await nextPlayableAudio(guild.id, gameState);
+    } catch (err) {
+        console.error('[startGame] Failed before playback started:', err);
+    }
+    if (!audio) {
+        connection.destroy();
+        return fail("Couldn't find any playable song right now, try another artist, genre or decade.");
+    }
+
+    gameState.player = createPlayer();
+    gameState.player.play(audio.resource);
+    connection.subscribe(gameState.player);
+    gameState.currentSong = audio.currentSong;
+    gameState.replay = audio.replay;
+    games.set(guild.id, gameState);
+
+    const title = daily ? "📅 **Today's challenge** — " : '';
+    const vsAi = opponent ? ` — vs 🤖 AI (${opponent})` : '';
+    await interaction.editReply(`${title}Round 1/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}${vsAi}`);
+
+    RoundHandler.startRound(interaction, module.exports, gameState);
+    return true;
 }
 
 
@@ -199,158 +228,133 @@ async function startGame(interaction, artistName, userId) {
  * Ferma la partita corrente, interrompe la riproduzione audio e rimuove il bot dal canale vocale
  */
 function stopGame(guildId) {
-    // ottengo il gameState del server
     const gameState = games.get(guildId);
-    // controllo se c'è una partita in corso
     if (!gameState) return;
-
-    // fermo l'audio
-    gameState.player.stop();
-
-    // tolgo dalla chiamata
-    if (gameState.connection) gameState.connection.destroy()
-
-    // Rimuovi la partita dalla Map
+    RoundHandler.stopRound(guildId);
+    gameState.player?.stop();
+    gameState.connection?.destroy();
     games.delete(guildId);
 }
 
 
 /**
- * Avanza al prossimo round con una canzone casuale diversa dalla playlist
- * Ferma l'audio corrente e riproduce una nuova anteprima
- * @async
- * @param {Object} interaction - Oggetto interaction di Discord
- * @throws {Error} Se l'URL di anteprima non è disponibile per la canzone selezionata
+ * Avanza al round successivo. Chi la chiama da fuori dal RoundHandler (es. /quiz_skip)
+ * passa comunque da qui, che chiude il round corrente prima di aprirne un altro.
  */
 async function nextRound(interaction) {
     const guildId = interaction.guildId;
-
-    // recupero lo stato del game del server
     const gameState = games.get(guildId);
-
     if (!gameState) return;
 
-    if (gameState.roundNumber >= 10) {
-        // prendo la classifica
-        const scores = await database.getLeaderboard(guildId)
-
-        const text = scores
-            .map(([userId, points], i) => `${i + 1}. <@${userId}> — ${points} points`)
-            .join('\n');
-
-        await interaction.channel.send(`🎮 **Game Over!**\n\n🏆 **Final Leaderboard**\n${text}`);
-        // fine "game"
-        stopGame(guildId);
+    if (gameState.roundNumber >= gameState.maxRounds) {
+        await endGame(interaction, gameState);
         return;
     }
 
-    // fermo collector precedente
     RoundHandler.stopRound(guildId);
     gameState.player.stop();
 
-    // prendo nuova random
-    let track;
-    // Se tutte le tracce sono state giocate, riparte dal ciclo
-    // TODO: gestire meglio: magari far andare ad un altro artista o terminare il game
-    if (gameState.playedTracks.length >= gameState.tracks.length) {
-        gameState.playedTracks = [];
+    const audio = await nextPlayableAudio(guildId, gameState);
+    // la partita puo' essere stata fermata mentre si cercava l'audio
+    if (games.get(guildId) !== gameState) return;
+    if (!audio) {
+        if (gameState.fixedOrder) {
+            await endGame(interaction, gameState);
+            return;
+        }
+        await interaction.channel.send("Couldn't find any playable song right now — ending the game.");
+        stopGame(guildId);
+        return;
     }
-    do {
-        track = gameState.tracks[Math.floor(Math.random() * gameState.tracks.length)];
-        // controllo non sia la stessa
-    } while (gameState.playedTracks.includes(track));
-
-    // la aggiungo a played tracks
-    gameState.playedTracks.push(track)
-
-    const audio = await resolveTrackAudio(track);
-    if (!audio) return interaction.channel.send('No results found!');
 
     const player = createPlayer();
     player.play(audio.resource);
     gameState.connection.subscribe(player);
 
-    // round + messaggio
-    gameState.roundNumber = (gameState.roundNumber || 0) + 1;
-    await interaction.channel.send(`Round ${gameState.roundNumber} - Guess the song!`)
-
-    gameState.currentSong = audio.currentSong;
+    gameState.roundNumber += 1;
     gameState.player = player;
+    gameState.currentSong = audio.currentSong;
+    gameState.replay = audio.replay;
+    gameState.replayUsed = false;
 
-    // faccio ripartire il collector
-    RoundHandler.startRound(interaction, module.exports, gameState)
+    await interaction.channel.send(`Round ${gameState.roundNumber}/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}`);
+    RoundHandler.startRound(interaction, module.exports, gameState);
+}
+
+async function endGame(interaction, gameState) {
+    const guildId = interaction.guildId;
+    let text;
+    if (gameState.opponent) {
+        text = `🤖 **Humans ${gameState.humanScore} — AI ${gameState.aiScore}**`;
+    } else {
+        const scores = await database.getLeaderboard(guildId);
+        text = scores.length
+            ? scores.slice(0, 10).map(([userId, points], i) => `${i + 1}. <@${userId}> — ${points} points`).join('\n')
+            : 'No scores yet!';
+    }
+    const dailyLink = gameState.daily && process.env.SITE_URL
+        ? `\n\nEveryone's results for today: ${process.env.SITE_URL}/daily`
+        : '';
+    await interaction.channel.send({
+        content: `🎮 **Game Over!**\n\n🏆 **Final Leaderboard**\n${text}${dailyLink}`,
+        allowedMentions: { parse: [] },   // classifica: niente ping a tutti i giocatori
+    });
+    stopGame(guildId);
 }
 
 
 /**
- * Controlla se la risposta dell'utente combacia con il nome della canzone corrente.
- * Volutamente sincrona (nessun await, nessuna scrittura su db): RoundHandler la usa
- * come lock atomico per evitare che due risposte corrette quasi simultanee vengano
- * processate entrambe (assegnazione punto e nextRound() sono responsabilità del
- * chiamante, una volta sola per round).
- * @param {string} userId - ID utente Discord (solo per i log)
- * @param {string} guess - Risposta dell'utente per il nome della canzone
- * @param {string} guildId - ID del server
- * @returns {boolean} True se la risposta è corretta, false altrimenti
+ * Riascolta la clip del round corrente, una volta per round. Il timer del round non
+ * si ferma.
+ * @returns {Promise<string|null>} messaggio d'errore per l'utente, null se parte
+ */
+async function replay(guildId) {
+    const gameState = games.get(guildId);
+    if (!gameState) return 'No game running here.';
+    if (gameState.replayUsed) return 'Replay already used this round.';
+    gameState.replayUsed = true;
+
+    const round = gameState.roundNumber;
+    const resource = await gameState.replay();
+    // mentre lo stream si apriva il round puo' essere finito: niente clip vecchia
+    // sopra la canzone nuova
+    if (games.get(guildId) !== gameState || gameState.roundNumber !== round) return 'Round already over.';
+    if (!resource) return 'Replay not available for this clip.';
+    gameState.player.play(resource);
+    return null;
+}
+
+
+/**
+ * Controlla la risposta. Volutamente sincrona (nessun await, nessuna scrittura su db):
+ * RoundHandler la usa come lock atomico (vedi claimRound).
  */
 function isCorrectGuess(userId, guess, guildId) {
-    const gameState = games.get(guildId)
-    // controllo se c'è una partita in corso
-    if (!gameState) return false
-
-    // prendo il nome della canzone da indovinare
-    const toGuess = gameState.currentSong.title
-
-    // pulisco meglio - preservo spazi interni e converto a minuscole
-    const clean = str => str
-        .toLowerCase()
-        .replace(/\(.*\)|\[.*\]/g, "") // Rimuove tutto tra parentesi tonde o quadre
-        .replace(/[-–—].*/g, "")       // Rimuove tutto dopo un trattino
-        .trim()
-        .replace(/\s+/g, ' ')
-        .replace(/[''´`]/g, "'");
-
-    const cleanGuess = clean(guess);
-    const cleanToGuess = clean(toGuess);
-
-    console.log(`[isCorrectGuess] User: ${userId}, Guess: "${guess}" → "${cleanGuess}", Expected: "${toGuess}" → "${cleanToGuess}"`);
-
-    // Controllo esatto ignorando punteggiatura
-    if (cleanGuess === cleanToGuess) {
-        console.log('[isCorrectGuess] Exact match!');
-        return true;
-    }
-
-    // Controllo se è una corrispondenza principale (es: "let it be" vs "Let It Be - Remaster")
-    // Estrai la parte principale del titolo (prima di qualsiasi "-" o parentesi)
-    const mainTitle = cleanToGuess.split(/[-–—]/)[0].trim();
-
-    if (cleanGuess === mainTitle) {
-        console.log('[isCorrectGuess] Main title match!');
-        return true;
-    }
-
-    console.log('[isCorrectGuess] No match found');
-    return false;
+    const gameState = games.get(guildId);
+    if (!gameState) return false;
+    return isCorrectAnswer(guess, gameState.currentSong);
 }
 
-/**
- * Recupera il nome della canzone corrente da indovinare
- * @returns {string|null} Il nome della canzone corrente o null se nessuna partita è attiva
- */
 function getToGuess(guildId) {
     const gameState = games.get(guildId);
-    return gameState ? gameState.currentSong.title : null;
+    return gameState ? gameState.currentSong.answer : null;
 }
 
-/**
- * Recupera l'oggetto canzone attuale
- * @returns 
- */
 function getCurrentSong(guildId) {
     const gameState = games.get(guildId);
     return gameState ? gameState.currentSong : null;
 }
 
+function getGameState(guildId) {
+    return games.get(guildId) ?? null;
+}
 
-module.exports = { startGame, stopGame, nextRound, isCorrectGuess, getToGuess, getCurrentSong }
+function isGameActive(guildId) {
+    return games.has(guildId);
+}
+
+
+module.exports = {
+    startGame, stopGame, nextRound, isCorrectGuess, getToGuess, getCurrentSong,
+    getGameState, isGameActive, replay, voiceChannelOf, JOIN_VOICE_FIRST,
+};

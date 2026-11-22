@@ -1,4 +1,5 @@
 // db/firestore.js
+const crypto = require('crypto');
 const admin = require('firebase-admin');
 
 
@@ -33,32 +34,85 @@ function scoreDocId(guildId, userId) {
     return `${guildId}_${userId}`
 }
 
+const scoresVsAiCollection = db.collection('scores_vs_ai');
+const guessesCollection = db.collection('guesses');
+
+/** Id casuale per il link della card: 12 byte -> 16 caratteri, non indovinabile. */
+function newCardId() {
+    return crypto.randomBytes(12).toString('base64url');
+}
+
 /**
- * Aggiunge un punto al punteggio di un utente
+ * Aggiunge un punto. Contro l'AI i punti vanno in una collection a parte, per non
+ * mescolare le classifiche tra umani.
+ * @param {Object} profile - { name, serverName, vsAi } (nome e server servono al sito)
  */
-async function addPoint(userId, guildId) {
-    const userRef = scoresCollection.doc(scoreDocId(guildId, userId));
+async function addPoint(userId, guildId, { name, serverName, vsAi = false } = {}) {
+    const collection = vsAi ? scoresVsAiCollection : scoresCollection;
+    const userRef = collection.doc(scoreDocId(guildId, userId));
+    const profile = { ...(name && { name }), ...(serverName && { serverName }) };
 
     await db.runTransaction(async (transaction) => {
         const doc = await transaction.get(userRef);
 
         if (!doc.exists) {
             transaction.set(userRef, {
-                userId, guildId,
-                points: 1, streak: 1, maxStreak: 1
+                userId, guildId, points: 1, streak: 1, maxStreak: 1, cardId: newCardId(), ...profile,
             });
         } else {
             const data = doc.data();
             const newStreak = (data.streak || 0) + 1;
-            const newMaxStreak = Math.max(newStreak, data.maxStreak || 0);
-            
             transaction.update(userRef, {
                 points: (data.points || 0) + 1,
                 streak: newStreak,
-                maxStreak: newMaxStreak
+                maxStreak: Math.max(newStreak, data.maxStreak || 0),
+                ...profile,
+                ...(!data.cardId && { cardId: newCardId() }),
+            });
+        }
+
+        // un evento per punto: le classifiche settimanali/mensili si calcolano da qui
+        if (!vsAi) {
+            transaction.set(guessesCollection.doc(), {
+                platform: 'discord', scopeId: guildId, userId, name: name ?? null,
+                at: admin.firestore.FieldValue.serverTimestamp(),
             });
         }
     });
+}
+
+/**
+ * Completa i documenti scritti prima che salvassimo nome, server e cardId: senza,
+ * sul sito comparirebbero come "Player". Gira all'avvio, tocca solo chi non ha nome.
+ * @param {(guildId: string, userId: string) => Promise<{name?: string, serverName?: string}>} resolve
+ */
+async function backfillProfiles(resolve) {
+    const snap = await scoresCollection.get();
+    let updated = 0;
+    for (const doc of snap.docs) {
+        const d = doc.data();
+        if (d.name && d.cardId) continue;
+        try {
+            const profile = await resolve(d.guildId, d.userId);
+            const fields = {
+                ...(profile.name && !d.name && { name: profile.name }),
+                ...(profile.serverName && !d.serverName && { serverName: profile.serverName }),
+                ...(!d.cardId && { cardId: newCardId() }),
+            };
+            if (!Object.keys(fields).length) continue;
+            await doc.ref.update(fields);
+            updated += 1;
+        } catch (err) {
+            console.warn(`[Firestore] backfill ${doc.id} skipped:`, err.message);
+        }
+    }
+    if (updated) console.log(`[Firestore] backfill: ${updated} profiles completed`);
+}
+
+/** Id della card di un giocatore, per il comando /card. */
+async function getCardId(userId, guildId) {
+    const doc = await scoresCollection.doc(scoreDocId(guildId, userId)).get();
+    return doc.exists ? doc.data().cardId ?? null : null;
 }
 
 
@@ -139,10 +193,16 @@ async function getMaxStreak(userId, guildId) {
 }
 
 /**
- * Azzera lo streak di un utente in un server
+ * Azzera lo streak di un utente. Chi non ha mai fatto un punto non ha un documento:
+ * update() lancerebbe NOT_FOUND e interromperebbe il giro di fine round.
  */
-async function resetStreak(userId, guildId) {
-    await scoresCollection.doc(scoreDocId(guildId, userId)).update({ streak: 0 });
+async function resetStreak(userId, guildId, { vsAi = false } = {}) {
+    const collection = vsAi ? scoresVsAiCollection : scoresCollection;
+    try {
+        await collection.doc(scoreDocId(guildId, userId)).update({ streak: 0 });
+    } catch (err) {
+        if (err.code !== 5) throw err; // 5 = NOT_FOUND
+    }
 }
 
 /**
@@ -192,6 +252,8 @@ async function updateAccessToken(userId, newAccessToken, expiresIn) {
 
 module.exports = {
     addPoint,
+    getCardId,
+    backfillProfiles,
     getScore,
     getLeaderboard,
     getGlobalLeaderboard,
