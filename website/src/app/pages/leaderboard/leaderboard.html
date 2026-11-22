@@ -1,0 +1,53 @@
+<main class="mx-auto max-w-3xl px-4 pb-24 pt-16 md:px-6">
+  <span class="text-sm font-semibold uppercase tracking-[0.18em] text-vb-purple">
+    {{ id() ? selectedPlatform() : 'Rankings' }}
+  </span>
+  <h1 class="mt-3 font-display text-4xl font-bold tracking-tight text-white md:text-5xl">{{ title() }}</h1>
+  @if (!id()) {
+    <p class="mt-4 text-lg leading-relaxed text-white/50">
+      Points across every server and workspace. Each correct answer in a game is one point.
+    </p>
+  }
+
+  <div class="mt-8 flex flex-wrap gap-2">
+    @if (!id()) {
+      @for (p of platforms; track p) {
+        <button type="button" (click)="selectedPlatform.set(p)" [attr.aria-pressed]="selectedPlatform() === p"
+          class="rounded-xl border border-vb-border px-3.5 py-2 text-sm font-medium capitalize transition-colors"
+          [class]="selectedPlatform() === p ? (p === 'discord' ? 'bg-vb-discord text-white' : 'bg-vb-slack text-white') : 'text-white/60 hover:text-white'">
+          {{ p }}
+        </button>
+      }
+      <span class="mx-1 w-px self-stretch bg-vb-border" aria-hidden="true"></span>
+    }
+    @for (p of periods; track p.value) {
+      <button type="button" (click)="period.set(p.value)" [attr.aria-pressed]="period() === p.value"
+        class="rounded-xl border border-vb-border px-3.5 py-2 text-sm font-medium transition-colors"
+        [class]="period() === p.value ? 'bg-white/10 text-white' : 'text-white/60 hover:text-white'">
+        {{ p.label }}
+      </button>
+    }
+  </div>
+
+  @if (board.isLoading() && !board.hasValue()) {
+    <p class="mt-10 text-white/40">Loading…</p>
+  } @else if (board.error()) {
+    <p class="mt-10 text-white/50">
+      {{ notFound() ? 'No games played on this server yet.' : "Couldn't load the leaderboard, try again in a minute." }}
+    </p>
+  } @else {
+    <ol class="mt-10 divide-y divide-vb-border overflow-hidden rounded-2xl border border-vb-border bg-vb-card">
+      @for (row of rows(); track row.rank) {
+        <li class="flex items-center gap-4 px-5 py-3.5">
+          <span class="w-8 text-right font-mono tabular-nums text-white/40">{{ row.rank }}</span>
+          <span class="flex-1 truncate font-medium text-white">{{ row.name }}</span>
+          <span class="hidden text-sm text-white/40 sm:inline">{{ row.badge.name }}</span>
+          <span [attr.title]="row.badge.name" aria-hidden="true">{{ row.badge.emoji }}</span>
+          <span class="w-12 text-right font-mono tabular-nums text-white">{{ row.points }}</span>
+        </li>
+      } @empty {
+        <li class="px-5 py-6 text-white/50">No points in this period yet.</li>
+      }
+    </ol>
+  }
+</main>

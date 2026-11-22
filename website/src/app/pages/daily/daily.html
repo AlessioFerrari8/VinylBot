@@ -1,0 +1,30 @@
+<main class="mx-auto max-w-3xl px-4 pb-24 pt-16 md:px-6">
+  <span class="text-sm font-semibold uppercase tracking-[0.18em] text-vb-purple">{{ date }} · UTC</span>
+  <h1 class="mt-3 font-display text-4xl font-bold tracking-tight text-white md:text-5xl">Today's challenge</h1>
+  <p class="mt-4 text-lg leading-relaxed text-white/50">
+    Same five songs for every server and workspace, one try per day. Start it with
+    <span class="code-chip">/daily</span> on Discord or <span class="code-chip">/vinylbot-daily</span> on Slack.
+  </p>
+
+  @if (board.isLoading()) {
+    <p class="mt-10 text-white/40">Loading…</p>
+  } @else if (board.error()) {
+    <p class="mt-10 text-white/50">Couldn't load today's results, try again in a minute.</p>
+  } @else {
+    <ol class="mt-10 divide-y divide-vb-border overflow-hidden rounded-2xl border border-vb-border bg-vb-card">
+      @for (row of rows(); track row.rank) {
+        <li class="flex items-center gap-4 px-5 py-3.5">
+          <span class="w-8 text-right font-mono tabular-nums text-white/40">{{ row.rank }}</span>
+          <span class="flex-1 truncate font-medium text-white">{{ row.name }}</span>
+          <span class="rounded-full px-2 py-0.5 text-xs font-medium capitalize"
+            [class]="row.platform === 'discord' ? 'bg-vb-discord/15 text-vb-discord' : 'bg-vb-slack/15 text-vb-slack'">
+            {{ row.platform }}
+          </span>
+          <span class="w-10 text-right font-mono tabular-nums text-white">{{ row.points }}/5</span>
+        </li>
+      } @empty {
+        <li class="px-5 py-6 text-white/50">Nobody has played today's challenge yet.</li>
+      }
+    </ol>
+  }
+</main>

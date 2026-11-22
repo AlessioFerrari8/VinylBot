@@ -1,0 +1,37 @@
+<main class="mx-auto max-w-xl px-4 pb-24 pt-16 md:px-6">
+  @if (card.isLoading()) {
+    <p class="text-white/40">Loading…</p>
+  } @else if (card.error()) {
+    <p class="text-white/50">{{ notFound() ? "This card doesn't exist." : "Couldn't load this card, try again in a minute." }}</p>
+  } @else if (card.hasValue()) {
+    @let c = card.value();
+    <article class="rounded-2xl border border-vb-border bg-vb-card p-8">
+      <p class="text-sm font-semibold uppercase tracking-[0.18em]" [class]="c.platform === 'discord' ? 'text-vb-discord' : 'text-vb-slack'">
+        {{ c.platform }}
+      </p>
+      <h1 class="mt-2 break-words font-display text-4xl font-bold tracking-tight text-white">{{ c.name }}</h1>
+      <p class="mt-1 text-white/50">{{ c.badge.emoji }} {{ c.badge.name }}</p>
+
+      <dl class="mt-8 grid grid-cols-3 gap-4 border-t border-vb-border pt-6">
+        <div>
+          <dt class="text-xs uppercase tracking-wider text-white/35">Points</dt>
+          <dd class="mt-1 font-display text-3xl font-bold tabular-nums text-white">{{ c.points }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs uppercase tracking-wider text-white/35">Rank</dt>
+          <dd class="mt-1 font-display text-3xl font-bold tabular-nums text-white">#{{ c.rank }}</dd>
+        </div>
+        <div>
+          <dt class="text-xs uppercase tracking-wider text-white/35">Best streak</dt>
+          <dd class="mt-1 font-display text-3xl font-bold tabular-nums text-white">{{ c.maxStreak }}</dd>
+        </div>
+      </dl>
+
+      @if (c.serverName && c.serverPath) {
+        <a [routerLink]="c.serverPath" class="mt-8 inline-block text-sm font-medium text-vb-purple hover:underline">
+          {{ c.serverName }} leaderboard →
+        </a>
+      }
+    </article>
+  }
+</main>
