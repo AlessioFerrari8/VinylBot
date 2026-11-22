@@ -20,16 +20,19 @@ export class Docs {
   ];
 
   readonly gameCommands = [
-    { cmd: '/quiz_start <artist>', desc: 'Start a new guessing game with an artist' },
+    { cmd: '/quiz_start [artist] [genre] [decade] [mode] [opponent]', desc: 'Start a game on one artist, or a genre and/or decade. Guess the title, the artist or the year, optionally against an AI' },
+    { cmd: '/daily', desc: "Today's challenge: the same 5 songs on every server, once a day" },
+    { cmd: '/replay', desc: 'Play the current clip again (once per round)' },
+    { cmd: '/card', desc: 'Get the link to your player card' },
     { cmd: '/quiz_skip', desc: 'Skip to the next song in the game' },
     { cmd: '/quiz_stop', desc: 'Stop the current game session' },
-    { cmd: '/leaderboard', desc: 'View server rankings with badges' },
+    { cmd: '/leaderboard [global] [web]', desc: 'Server rankings with badges (web links the page on this site)' },
     { cmd: '/stats', desc: 'Show your personal statistics & streaks' },
     { cmd: '/streak', desc: 'Show your current win streak' },
   ];
 
   readonly spotifyCommands = [
-    { cmd: '/auth', desc: 'Link your Spotify account (required for the game)' },
+    { cmd: '/auth', desc: 'Link your Spotify account (only for playback control, not needed for the quiz)' },
     { cmd: '/logout', desc: 'Unlink your Spotify account' },
     { cmd: '/play <song>', desc: 'Search and play a song on your device' },
     { cmd: '/pause', desc: 'Pause Spotify playback' },
@@ -41,7 +44,9 @@ export class Docs {
   ];
 
   readonly slackCommands = [
-    { cmd: '/vinylbot-quiz_start <artist>', desc: 'Start a new guessing game with an artist' },
+    { cmd: '/vinylbot-quiz_start [artist] [options]', desc: 'Start a game. Options: genre:"indie rock" decade:1990 mode:song|artist|year opponent:easy|medium|hard' },
+    { cmd: '/vinylbot-daily', desc: "Today's challenge: the same 5 songs everywhere, once a day per workspace" },
+    { cmd: '/vinylbot-card', desc: 'Get the link to your player card' },
     { cmd: '/vinylbot-quiz_skip', desc: 'Skip to the next round' },
     { cmd: '/vinylbot-quiz_stop', desc: 'Stop the current game' },
     { cmd: '/vinylbot-leaderboard [global]', desc: 'Workspace leaderboard with badges (add global to aggregate across workspaces)' },
