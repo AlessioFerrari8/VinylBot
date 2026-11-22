@@ -1,0 +1,3 @@
+# il node_modules locale (glibc) sovrascriverebbe quello installato per Alpine
+node_modules
+npm-debug.log*
