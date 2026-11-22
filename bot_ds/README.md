@@ -1,13 +1,16 @@
 # VinylBot — Discord
 
+**🌐 [vinylbot.alessio.hackclub.app](https://vinylbot.alessio.hackclub.app)** · [add the bot to your server](https://discord.com/oauth2/authorize?client_id=1487848371137024222&scope=bot%20applications.commands&permissions=3148800)
+
 A Discord "guess the song" music quiz bot with Spotify-powered search: the bot joins your voice channel and plays a ~20s song preview, first to type the right title in chat wins the point. Per-server leaderboard, streaks, and badges — plus optional personal Spotify remote control from Discord.
 
 Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds.alessio.hackclub.app/health) — this is the URL the website's `/status` page polls (`website/src/app/pages/status/status.ts`).
 
 ## How it works
 
-- `/quiz_start <artist>` picks a random track by that artist, joins your current voice channel, and plays a preview to start a round (a hint drops after 15s).
-- Type the title in chat — first correct guess wins the point (and streak), then the next round starts automatically. 10 rounds per game, then the final leaderboard.
+- `/quiz_start` builds a pool of songs (one artist, or a genre and/or decade), joins your voice channel and plays a ~20s preview. Two games in a row on the same server don't repeat songs.
+- Type the answer in chat. First correct guess wins the point (and streak), then the next round starts. Hints arrive at 16, 22 and 26 seconds of a 30-second round. 10 rounds per game, then the final leaderboard.
+- No Spotify login needed to play: the quiz only uses Spotify's app-level search.
 - Separately, `/auth` links your own Spotify account so you can control your personal playback from Discord (`/play`, `/pause`, `/resume`, `/skip`, `/previous`, `/volume`, `/nowplaying`) — unrelated to the quiz game, no auth needed just to play.
 
 ## Commands
@@ -16,10 +19,13 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 
 | Command | Description |
 |---|---|
-| `/quiz_start <artist>` | Start a game with an artist (requires `/auth` first) |
+| `/quiz_start [artist] [genre] [decade] [mode] [opponent]` | Start a game. Source: one artist, or a genre and/or decade. `mode`: song title (default), artist or release year. `opponent`: play against an AI that only sees the hints |
+| `/daily` | Today's challenge: the same 5 songs on every server, once a day |
+| `/replay` | Play the current clip again (once per round) |
 | `/quiz_skip` | Skip to the next round |
 | `/quiz_stop` | Stop the current game |
-| `/leaderboard [global]` | Server leaderboard (add `global` to aggregate across servers) |
+| `/leaderboard [global] [web]` | Server leaderboard (`global` aggregates across servers, `web` links the page on the site) |
+| `/card` | Link to your player card (it unfurls as an image when pasted) |
 | `/stats` | Your points, badge, rank and streak |
 | `/streak` | Your current and best streak |
 
@@ -74,6 +80,11 @@ SPOTIFY_REDIRECT_URI=http://localhost:8888/callback
 PORT=8888
 DEPLOY_ENV=local_or_vps         # "vps" skips YouTube (blocked from datacenters) - Spotify/iTunes/Deezer preview + local files only
 # FIREBASE_CREDENTIALS=...      # deploy only; locally use the JSON file instead
+SITE_URL=https://vinylbot.alessio.hackclub.app        # CORS origin for /api and links in bot messages
+PUBLIC_URL=https://vinylbot-ds.alessio.hackclub.app   # this bot's public URL, used in /card links and OG images
+AI_BASE_URL=https://ai.hackclub.com/proxy/v1          # optional: AI opponent (any OpenAI-compatible API)
+AI_API_KEY=...
+AI_MODEL=openai/gpt-4o-mini
 ```
 
 ### Docker
@@ -130,7 +141,26 @@ So use `DEPLOY_ENV=local` on your own machine (full fallback chain) and `DEPLOY_
 
 ### Scores and leaderboard
 
-Points/streaks are stored per-server in Firestore (`${guildId}_${userId}`). `/leaderboard` shows the current server by default; pass the `global` option to aggregate across every server the bot is in.
+Points/streaks are stored per-server in Firestore (`${guildId}_${userId}`). `/leaderboard` shows the current server by default; pass the `global` option to aggregate across every server the bot is in. Games against the AI go to a separate collection (`scores_vs_ai`) so they don't mix with the human rankings.
+
+### Endpoints for the website
+
+The Express server that handles the Spotify callback also serves the site's data, read-only and rate limited:
+
+| Route | What |
+|---|---|
+| `GET /api/leaderboard?platform=discord\|slack&period=all\|month\|week` | Global leaderboard |
+| `GET /api/servers/:platform/:id` | One server's leaderboard |
+| `GET /api/cards/:id` | A player card (by its random id) |
+| `GET /api/daily/:date` | Daily challenge results |
+| `GET /c/:id` | Share page with Open Graph tags, redirects people to the card on the site |
+| `GET /og/:id.png` | The 1200×630 card image |
+
+Only names, points and badges go out: no user ids, no play times. Cards have no search, you need the link.
+
+### Genres
+
+Spotify's track search with a `genre:` filter returns mostly unknown songs, so a genre game takes the tracks of the top artists for that genre instead. That works well only for some genres, so the option is limited to: pop, rock, indie rock, metal, punk, r&b, jazz, blues, reggae, latin.
 
 ### Known limitations
 

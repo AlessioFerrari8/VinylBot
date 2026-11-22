@@ -1,20 +1,25 @@
 # VinylBot — Slack
 
+**🌐 [vinylbot.alessio.hackclub.app](https://vinylbot.alessio.hackclub.app)** · [try it on the Hack Club Slack](https://hackclub.enterprise.slack.com/archives/C0BJLKXBQ9M)
+
 A Slack "guess the song" quiz bot with Spotify-powered search. The bot posts a ~15s audio clip in the channel; whoever's first to type the correct title in chat wins the point. Per-workspace leaderboard, streaks, and badges.
 
 Live health check: [vinylbot-slack.alessio.hackclub.app/health](https://vinylbot-slack.alessio.hackclub.app/health) — this is the URL the website's `/status` page polls (`website/src/app/pages/status/status.ts`).
 
 ## How it works
 
-- `/vinylbot-quiz_start <artist>` picks a random track by that artist, uploads a 15s mp3 clip to the channel, and starts a 30s guessing round (a hint drops after 15s).
-- Anyone types the title in chat — first correct guess wins the point (and streak), then the next round starts automatically. 10 rounds per game, then the final leaderboard.
+- `/vinylbot-quiz_start <artist>` builds a pool of songs, uploads a 15s mp3 clip to the channel and starts a 30s guessing round. Hints arrive at 16, 22 and 26 seconds. Two games in a row in the same channel don't repeat songs.
+- Anyone types the answer in chat. First correct guess wins the point (and streak), then the next round starts. 10 rounds per game, then the final leaderboard.
+- Options go after the artist as `key:value`: `genre:"indie rock"`, `decade:1990`, `mode:song|artist|year`, `opponent:easy|medium|hard`. Example: `/vinylbot-quiz_start genre:pop decade:2000 mode:artist`.
 - No personal Spotify login needed: artist/track search only uses Spotify's app-level API (Client Credentials), no per-user OAuth.
 
 ## Commands
 
 | Command | Description |
 |---|---|
-| `/vinylbot-quiz_start <artist>` | Start a game with an artist |
+| `/vinylbot-quiz_start [artist] [options]` | Start a game (options above) |
+| `/vinylbot-daily` | Today's challenge: the same 5 songs everywhere, once a day per workspace |
+| `/vinylbot-card` | Link to your player card on the website |
 | `/vinylbot-quiz_skip` | Skip to the next round |
 | `/vinylbot-quiz_stop` | Stop the current game |
 | `/vinylbot-leaderboard [global]` | Workspace leaderboard (add `global` to aggregate across workspaces) |
@@ -27,9 +32,9 @@ Live health check: [vinylbot-slack.alessio.hackclub.app/health](https://vinylbot
 ### Prerequisites
 - Node.js 18+
 - A Slack app with **Socket Mode** enabled:
-  - Bot Token Scopes: `chat:write`, `commands`, `files:write`, `groups:history` (only if you'll play in private channels, see note below)
+  - Bot Token Scopes: `chat:write`, `commands`, `files:write`, `users:read` and `team:read` (names for the website leaderboard), `groups:history` (only if you'll play in private channels, see note below)
   - Event Subscriptions → bot events `message.channels` (public channels) and `message.groups` (private channels) — add both unless you're sure you'll only ever play in public ones
-  - Slash Commands: the 7 listed above, created under "Slash Commands"
+  - Slash Commands: the 9 listed above, created under "Slash Commands"
   - App-Level Token with scope `connections:write`
   - Reinstall the app to the workspace after any scope/event change — nothing takes effect until you do
 - A Spotify Developer app (Client Credentials only — no redirect URI needed)
@@ -58,6 +63,11 @@ SPOTIFY_CLIENT_ID=...
 SPOTIFY_CLIENT_SECRET=...
 PORT=8889
 DEPLOY_ENV=local_or_vps       # "vps" skips YouTube (blocked from datacenters) - Spotify preview + local files only
+SITE_URL=https://vinylbot.alessio.hackclub.app
+CARD_BASE_URL=https://vinylbot-ds.alessio.hackclub.app   # card share pages are served by the Discord bot
+AI_BASE_URL=https://ai.hackclub.com/proxy/v1              # optional: AI opponent
+AI_API_KEY=...
+AI_MODEL=openai/gpt-4o-mini
 # FIREBASE_CREDENTIALS=...    # deploy only; locally use the JSON file instead
 ```
 
