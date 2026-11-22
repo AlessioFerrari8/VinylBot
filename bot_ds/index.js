@@ -21,6 +21,7 @@ process.on('uncaughtException', (err) => {
 });
 
 const spotify = require('./spotify/client');
+const database = require('./db/firestore');
 const { MessageFlags } = require('discord.js');
 const { buildPlayerCard } = require('./spotify/playerUI');
 
@@ -74,6 +75,15 @@ for (const file of commandFiles) {
 client.once('clientReady', async () => {
   console.log(`Bot running on ${client.user.tag}`);
   await registerCommands();
+
+  // nomi per la classifica del sito, per chi ha fatto punti prima che li salvassimo
+  database.backfillProfiles(async (guildId, userId) => {
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) return {};
+    const member = await guild.members.fetch(userId).catch(() => null);
+    const user = member?.user ?? await client.users.fetch(userId).catch(() => null);
+    return { name: member?.displayName ?? user?.globalName ?? user?.username, serverName: guild.name };
+  }).catch(err => console.error('[backfill]', err));
 });
 
 client.on('raw', (packet) => {
@@ -108,7 +118,16 @@ client.on('interactionCreate', async (interaction) => {
 
 // Server Express per il callback OAuth di Spotify
 const express = require('express');
+const { createRouter, escapeHtml } = require('./web/api');
 const app = express()
+
+// dietro l'ingress della Nest: senza questo tutte le richieste avrebbero lo stesso IP
+// e il rate limit delle API sarebbe uno solo per tutti
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
+// classifiche e card per il sito, pagina di condivisione con l'immagine OG
+app.use(createRouter());
 
 /**
  * Endpoint di callback OAuth di Spotify
@@ -122,7 +141,7 @@ const app = express()
 app.get('/callback', async (req, res) => {
   const { code, state: userId, error } = req.query;
 
-  if (error) return res.send(`<h2>Error: ${error}</h2>!`);
+  if (error) return res.send(`<h2>Error: ${escapeHtml(error)}</h2>`);
   if (!code || !userId) return res.send('<h2>Missing data!</h2>');
 
   try {
