@@ -1,0 +1,165 @@
+/**
+ * Pool di tracce e scelta della prossima canzone. File identico in bot_ds e
+ * bot_slack: i due bot si deployano separati, quindi niente pacchetto condiviso.
+ */
+
+const spotify = require('../spotify/client');
+
+const MAX_ROUNDS = 10;
+
+// Quante canzoni ricordare per server/canale tra una partita e l'altra: due partite
+// piene, cosi' rigiocare subito lo stesso artista da' un set diverso.
+const RECENT_MEMORY = MAX_ROUNDS * 2;
+
+const DECADES = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
+
+// Solo i generi per cui la search di Spotify restituisce artisti famosi (provati il
+// 22/11): "hip hop", "rap", "country", "edm" danno nomi a caso o niente.
+const GENRES = ['pop', 'rock', 'indie rock', 'metal', 'punk', 'r&b', 'jazz', 'blues', 'reggae', 'latin'];
+
+/** @type {Map<string, string[]>} scopeId (guildId o channelId) -> chiavi recenti */
+const recentTitles = new Map();
+
+/**
+ * Ripulisce un titolo da suffissi tipo "- Remastered 2009" o "(Live)": gli hint e i
+ * messaggi mostrano il titolo pulito, non il nome grezzo di Spotify.
+ */
+function cleanTitle(title) {
+    return title
+        .replace(/\(.*?\)|\[.*?\]/g, '')
+        .replace(/[-–—].*/g, '')
+        .trim()
+        .replace(/\s+/g, ' ');
+}
+
+/** Chiave di confronto tra tracce: la stessa canzone compare piu' volte con nomi diversi. */
+function trackKey(track) {
+    return cleanTitle(track.name).toLowerCase();
+}
+
+function releaseYear(track) {
+    const year = parseInt(track.album?.release_date, 10);
+    return Number.isFinite(year) ? year : Infinity;
+}
+
+/**
+ * Toglie i doppioni (remaster, live, stesso brano su album diversi). Fra i doppioni
+ * tiene l'uscita piu' vecchia: e' l'originale, e l'anno giusto per la modalita' "year".
+ */
+function dedupeTracks(tracks) {
+    const byKey = new Map();
+    for (const track of tracks) {
+        if (!track?.name || !track.artists?.length) continue;
+        const key = trackKey(track);
+        if (!key) continue;
+        const kept = byKey.get(key);
+        if (!kept || releaseYear(track) < releaseYear(kept)) byKey.set(key, track);
+    }
+    return [...byKey.values()];
+}
+
+/**
+ * Filtra il pool in base alla modalita'. In "year" le compilation darebbero l'anno
+ * della raccolta, non quello del brano: fuori.
+ */
+function preparePool(tracks, mode) {
+    const pool = dedupeTracks(tracks);
+    if (mode !== 'year') return pool;
+    return pool.filter(t => t.album?.album_type !== 'compilation' && Number.isFinite(releaseYear(t)));
+}
+
+/**
+ * Carica le tracce per la sorgente scelta: un artista, oppure genere e/o decennio.
+ * Niente playlist: con le credenziali client Spotify risponde 403 (verificato il 22/11).
+ * @param {{artist?: string, genre?: string, decade?: number}} source
+ * @returns {Promise<Array|null>} null se l'artista non esiste
+ */
+async function loadPool(source) {
+    if (source.artist) {
+        const artist = await spotify.searchArtist(source.artist);
+        if (!artist) return null;
+        return spotify.getArtistTracks(artist);
+    }
+    return spotify.getTracksByFilter(source);
+}
+
+/**
+ * Controlla che la combinazione di opzioni abbia senso.
+ * @returns {string|null} messaggio d'errore per l'utente, null se va bene
+ */
+function validateSource(source, mode) {
+    const { artist, genre, decade } = source;
+    if (!artist && !genre && !decade) {
+        return 'Pick an artist, a genre or a decade.';
+    }
+    if (artist && (genre || decade)) {
+        return 'Use either an artist or genre/decade, not both.';
+    }
+    if (genre && !GENRES.includes(genre.toLowerCase())) {
+        return `Genre must be one of: ${GENRES.join(', ')}.`;
+    }
+    if (decade && !DECADES.includes(decade)) {
+        return `Decade must be one of ${DECADES.join(', ')}.`;
+    }
+    if (mode === 'artist' && artist) {
+        return 'Guess-the-artist needs a genre or a decade: with one artist the answer never changes.';
+    }
+    return null;
+}
+
+/** Etichetta leggibile della sorgente, per i messaggi e per il prompt dell'AI. */
+function describeSource({ artist, genre, decade }) {
+    if (artist) return artist;
+    return [genre, decade && `${decade}s`].filter(Boolean).join(' ');
+}
+
+function rememberTrack(scopeId, track) {
+    const key = trackKey(track);
+    const previous = (recentTitles.get(scopeId) || []).filter(k => k !== key);
+    recentTitles.set(scopeId, [key, ...previous].slice(0, RECENT_MEMORY));
+}
+
+/** Fotografia della memoria a inizio partita (vedi il commento in pickTrack). */
+function avoidSetFor(scopeId) {
+    return new Set(recentTitles.get(scopeId) || []);
+}
+
+/**
+ * Sceglie la prossima canzone: mai una gia' uscita in questa partita e, se possibile,
+ * nessuna uscita nelle partite recenti sullo stesso server/canale. Se il pool si
+ * esaurisce si riparte, escludendo comunque l'ultima uscita.
+ * Nella sfida del giorno (gameState.fixedOrder) l'ordine e' deciso a monte.
+ * @returns {Object|null} null solo in fixedOrder, a brani finiti
+ */
+function pickTrack(scopeId, gameState) {
+    if (gameState.fixedOrder) {
+        const track = gameState.tracks[gameState.playedTracks.length] ?? null;
+        if (track) gameState.playedTracks.push(track);
+        return track;
+    }
+
+    const played = new Set(gameState.playedTracks.map(trackKey));
+    let pool = gameState.tracks.filter(track => !played.has(trackKey(track)));
+    if (!pool.length) {
+        const last = gameState.playedTracks[gameState.playedTracks.length - 1];
+        gameState.playedTracks = last ? [last] : [];
+        pool = last ? gameState.tracks.filter(track => trackKey(track) !== trackKey(last)) : gameState.tracks;
+        if (!pool.length) pool = gameState.tracks;
+    }
+
+    // avoidTitles e' la fotografia di inizio partita, non la mappa viva: leggendo
+    // recentTitles a ogni round la partita in corso eroderebbe la propria memoria e a
+    // meta' partita i brani di due partite fa tornerebbero pescabili.
+    const fresh = pool.filter(track => !gameState.avoidTitles.has(trackKey(track)));
+    if (fresh.length) pool = fresh;
+
+    const track = pool[Math.floor(Math.random() * pool.length)];
+    gameState.playedTracks.push(track);
+    rememberTrack(scopeId, track);
+    return track;
+}
+
+module.exports = {
+    MAX_ROUNDS, DECADES, GENRES, cleanTitle, trackKey, dedupeTracks, preparePool, loadPool,
+    validateSource, describeSource, avoidSetFor, pickTrack,
+};

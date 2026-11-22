@@ -11,72 +11,118 @@ function makeApi() {
 }
 
 /**
+ * Token applicativo (client credentials): il quiz non tocca l'account di nessuno.
+ * Riusato finche' non scade invece di chiederne uno nuovo a ogni ricerca.
+ */
+let appToken = { value: null, expiresAt: 0 };
+
+async function appApi() {
+    const api = makeApi();
+    if (Date.now() > appToken.expiresAt - 60_000) {
+        const auth = await api.clientCredentialsGrant();
+        appToken = { value: auth.body.access_token, expiresAt: Date.now() + auth.body.expires_in * 1000 };
+    }
+    api.setAccessToken(appToken.value);
+    return api;
+}
+
+/**
  * Cerca un artista per nome.
- * @param {string} artistName
  * @returns {Promise<Object|null>}
  */
 async function searchArtist(artistName) {
-    const api = makeApi();
     try {
-        const auth = await api.clientCredentialsGrant();
-        api.setAccessToken(auth.body.access_token);
-
+        const api = await appApi();
         const result = await api.searchArtists(artistName, { limit: 1 });
-        const artists = result.body.artists.items;
-        if (!artists.length) return null;
-        return artists[0];
+        return result.body.artists.items[0] ?? null;
     } catch (err) {
         console.error('[Spotify] searchArtist error:', err.statusCode, err.message);
         return null;
     }
 }
 
-// Il pool deve essere molto più grande dei round di una partita (10), altrimenti ogni
-// partita consuma tutte le tracce disponibili e lo stesso artista propone sempre le
-// stesse canzoni. Non si può però chiedere una pagina grande: la search rifiuta con
-// 400 "Invalid limit" qualsiasi limit sopra 10, e anche con limit 10 restituisce 5
-// risultati per pagina. L'endpoint artist top-tracks non è un'alternativa, risponde
-// Forbidden con le credenziali client (deprecato per le app registrate di recente).
-// Quindi il pool si costruisce paginando la search con l'offset: 8 pagine da 5 danno
-// 18-42 brani unici a seconda dell'artista, abbondanti per 10 round.
+// Il pool deve essere molto piu' grande dei round di una partita (10). La search
+// rifiuta con 400 "Invalid limit" qualsiasi limit sopra 10, e con limit 10 restituisce
+// 5 risultati per pagina; artist top-tracks risponde 403 con le credenziali client.
+// Quindi si pagina con l'offset: 8 pagine da 5 danno 18-42 brani unici.
+// (Misurato il 30/07 su Citizen Soldier e Coldplay: non alzare il limit.)
 const SEARCH_PAGE_LIMIT = 10;
 const SEARCH_PAGE_SIZE = 5;
 const SEARCH_PAGES = 8;
 
-/**
- * Recupera il pool di tracce da cui pescare le canzoni da indovinare.
- * Le pagine si sovrappongono e contengono doppioni: la deduplica è a carico del chiamante.
- * @param {Object} artist - Artista Spotify restituito da searchArtist (serve l'id per il filtro)
- * @returns {Promise<Array>}
- */
-async function getArtistTracks(artist) {
-    const api = makeApi();
-    const auth = await api.clientCredentialsGrant();
-    api.setAccessToken(auth.body.access_token);
+// Senza market Spotify usa il paese dell'IP: dall'Italia la search per decennio era
+// piena di pop italiano. Il pubblico di Hack Club e' internazionale.
+const SEARCH_MARKET = 'US';
 
-    const query = `artist:"${artist.name}"`;
+/**
+ * Esegue la stessa search su piu' pagine in parallelo. Le pagine si sovrappongono:
+ * la deduplica e' a carico del chiamante (trackPool.preparePool).
+ */
+async function searchTrackPool(query) {
+    const api = await appApi();
     const offsets = Array.from({ length: SEARCH_PAGES }, (_, i) => i * SEARCH_PAGE_SIZE);
 
     const pages = await Promise.all(offsets.map(offset =>
-        api.searchTracks(query, { limit: SEARCH_PAGE_LIMIT, offset })
+        api.searchTracks(query, { limit: SEARCH_PAGE_LIMIT, offset, market: SEARCH_MARKET })
             .then(res => res.body.tracks.items)
-            // Una pagina persa (offset oltre i risultati dell'artista, rate limit) non deve
-            // far fallire l'intero pool: si tiene quello che è arrivato dalle altre.
+            // Una pagina persa (offset oltre i risultati, rate limit) non deve far
+            // fallire l'intero pool: si tiene quello che e' arrivato dalle altre.
             .catch(err => {
-                // statusCode esplicito: la libreria a volte lascia message vuoto e senza
-                // questo il log non direbbe se è un 429 (rate limit) o altro.
                 console.warn(`[Spotify] pagina offset=${offset} scartata: status=${err.statusCode} ${err.message || ''}`);
                 return [];
             })
     ));
+    return pages.flat();
+}
 
-    const items = pages.flat();
-
-    // La search è testuale: restituisce anche cover e omonimi. Tengo solo le tracce
-    // davvero attribuite all'artista trovato, ma se il filtro svuota tutto ripiego sui
-    // risultati grezzi piuttosto che far fallire la partita.
+/**
+ * Tracce di un artista. La search e' testuale e restituisce anche cover e omonimi:
+ * tengo solo quelle attribuite davvero all'artista, ma se il filtro svuota tutto
+ * ripiego sui risultati grezzi piuttosto che far fallire la partita.
+ * @param {Object} artist - restituito da searchArtist (serve l'id)
+ */
+async function getArtistTracks(artist) {
+    const items = await searchTrackPool(`artist:"${artist.name.replace(/"/g, '')}"`);
     const own = items.filter(track => track.artists.some(a => a.id === artist.id));
     return own.length ? own : items;
 }
 
-module.exports = { searchArtist, getArtistTracks };
+// Con il filtro genre: la search di BRANI restituisce roba sconosciuta (provato il 22/11
+// su "pop" e "hip hop"), mentre quella di ARTISTI restituisce i nomi famosi del genere.
+// Quindi per un genere il pool sono i brani dei primi GENRE_ARTISTS artisti.
+const GENRE_ARTISTS = 10;
+
+async function searchTracksOnce(query) {
+    const api = await appApi();
+    try {
+        const res = await api.searchTracks(query, { limit: SEARCH_PAGE_LIMIT, market: SEARCH_MARKET });
+        return res.body.tracks.items;
+    } catch (err) {
+        console.warn(`[Spotify] search "${query}" scartata: status=${err.statusCode} ${err.message || ''}`);
+        return [];
+    }
+}
+
+/**
+ * Tracce per genere e/o decennio.
+ * @param {{genre?: string, decade?: number}} filter
+ */
+async function getTracksByFilter({ genre, decade }) {
+    const years = decade ? ` year:${decade}-${decade + 9}` : '';
+    if (!genre) return searchTrackPool(years.trim());
+
+    const api = await appApi();
+    const res = await api.searchArtists(`genre:"${genre.replace(/"/g, '')}"`, { limit: GENRE_ARTISTS });
+    const artists = res.body.artists.items;
+    const pages = await Promise.all(artists.map(artist =>
+        searchTracksOnce(`artist:"${artist.name.replace(/"/g, '')}"${years}`)
+            .then(items => items.filter(t => t.artists.some(a => a.id === artist.id)))
+    ));
+    const own = pages.flat();
+    // genere con pochi artisti "da decennio" (es. rap + 1990): si aggiunge la search
+    // di brani col filtro genre, meno pulita ma meglio di una partita che non parte
+    if (own.length >= 15) return own;
+    return own.concat(await searchTrackPool(`genre:"${genre.replace(/"/g, '')}"${years}`));
+}
+
+module.exports = { searchArtist, getArtistTracks, getTracksByFilter };
