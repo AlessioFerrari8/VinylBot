@@ -1,6 +1,6 @@
 # VinylBot — Discord
 
-**🌐 [vinylbot.alessio.hackclub.app](https://vinylbot.alessio.hackclub.app)** · [add the bot to your server](https://discord.com/oauth2/authorize?client_id=1487848371137024222&scope=bot%20applications.commands&permissions=3148800)
+**🌐 [vinylbot.alessio.hackclub.app](https://vinylbot.alessio.hackclub.app)** · [add the bot to your server](https://discord.com/oauth2/authorize?client_id=1487848371137024222&scope=bot%20applications.commands&permissions=3214336)
 
 A Discord "guess the song" music quiz bot with Spotify-powered search: the bot joins your voice channel and plays a ~20s song preview, first to type the right title in chat wins the point. Per-server leaderboard, streaks, and badges — plus optional personal Spotify remote control from Discord.
 
@@ -47,7 +47,7 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 
 - Node.js 22+ (the Docker image uses `node:22-alpine`)
 - A Discord application (Discord Developer Portal) with a bot user — Token + Client ID, invited to your server with `Send Messages`, `Read Message History`, `Connect` and `Speak` permissions:
-  [invite link](https://discord.com/oauth2/authorize?client_id=1487848371137024222&scope=bot%20applications.commands&permissions=3148800) (VinylBot's own app — swap the `client_id` for yours if self-hosting a separate bot)
+  [invite link](https://discord.com/oauth2/authorize?client_id=1487848371137024222&scope=bot%20applications.commands&permissions=3214336) (VinylBot's own app — swap the `client_id` for yours if self-hosting a separate bot)
 - A Spotify Developer app — Client ID/Secret, plus a Redirect URI matching `SPOTIFY_REDIRECT_URI` (only needed for the personal `/auth` flow; the quiz itself only uses Client Credentials, no redirect involved)
 - A Firebase project with Firestore (can be the same one used by `bot_slack` — different collection, no collisions)
 

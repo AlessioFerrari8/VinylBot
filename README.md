@@ -1,6 +1,6 @@
 # VinylBot
 
-**🌐 [vinylbot.alessio.hackclub.app](https://vinylbot.alessio.hackclub.app)** · **🎮 Try it without installing anything:** [our channel on the Hack Club Slack](https://hackclub.enterprise.slack.com/archives/C0BJLKXBQ9M) · [add it to your Discord server](https://discord.com/oauth2/authorize?client_id=1487848371137024222&scope=bot%20applications.commands&permissions=3148800)
+**🌐 [vinylbot.alessio.hackclub.app](https://vinylbot.alessio.hackclub.app)** · **🎮 Try it without installing anything:** [our channel on the Hack Club Slack](https://hackclub.enterprise.slack.com/archives/C0BJLKXBQ9M) · [add it to your Discord server](https://discord.com/oauth2/authorize?client_id=1487848371137024222&scope=bot%20applications.commands&permissions=3214336)
 
 A "guess the song" quiz for Discord and Slack. The bot plays a short clip, the first person to type the right title in chat gets the point.
 
