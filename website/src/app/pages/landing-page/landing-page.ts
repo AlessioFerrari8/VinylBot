@@ -92,7 +92,7 @@ export class LandingPage {
     },
     {
       q: 'Can I self-host VinylBot?',
-      a: 'Yes. Each bot is a Node app with its own Dockerfile and docker-compose.yml: fill in the .env and run docker compose up -d. You need a Discord or Slack app, a Spotify developer app and a Firebase project. The docs have the steps.',
+      a: 'Yes. Each bot is a Node app with its own Dockerfile and docker-compose.yml: fill in the .env, with the Firebase key on one line, and run docker compose up -d --build. You need a Discord or Slack app, a Spotify developer app and a Firebase project. The docs have the steps.',
     },
     {
       q: 'How can I help?',
