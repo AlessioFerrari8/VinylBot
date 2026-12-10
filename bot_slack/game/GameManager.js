@@ -13,7 +13,7 @@ const LocalMusicManager = require('./LocalMusicManager');
 const AiOpponent = require('./AiOpponent');
 const { buildQuestion, isCorrectAnswer } = require('./questions');
 const {
-    MAX_ROUNDS, preparePool, loadPool, validateSource, describeSource,
+    preparePool, loadPool, roundsFor, validateSource, describeSource,
     avoidSetFor, pickTrack,
 } = require('./trackPool');
 
@@ -133,6 +133,7 @@ async function startGame({ client, channelId, teamId, source = {}, mode = 'song'
     }
 
     let tracks;
+    let length = null;
     if (daily) {
         tracks = daily.tracks;
     } else {
@@ -140,6 +141,7 @@ async function startGame({ client, channelId, teamId, source = {}, mode = 'song'
         if (raw === null) return fail(`Artist not found: *${escapeSlackText(source.artist)}*`);
         tracks = preparePool(raw, mode);
         if (!tracks.length) return fail(`No tracks found for *${escapeSlackText(describeSource(source))}*`);
+        length = roundsFor(tracks.length, source);
     }
 
     const gameState = {
@@ -149,7 +151,7 @@ async function startGame({ client, channelId, teamId, source = {}, mode = 'song'
         playedTracks: [],
         avoidTitles: daily ? new Set() : avoidSetFor(channelId),
         fixedOrder: Boolean(daily),
-        maxRounds: daily ? tracks.length : MAX_ROUNDS,
+        maxRounds: daily ? tracks.length : length.rounds,
         mode: daily ? 'song' : mode,
         sourceLabel: daily ? null : describeSource(source),
         opponent,          // null | 'easy' | 'medium' | 'hard'
@@ -173,7 +175,8 @@ async function startGame({ client, channelId, teamId, source = {}, mode = 'song'
 
     const title = daily ? "📅 *Today's challenge* — " : '';
     const vsAi = opponent ? ` — vs 🤖 AI (${opponent})` : '';
-    await postClip(client, channelId, audio, `${title}Round 1/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}${vsAi}`);
+    const notice = length?.notice ? `⚠️ ${escapeSlackText(length.notice)}\n` : '';
+    await postClip(client, channelId, audio, `${notice}${title}Round 1/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}${vsAi}`);
 
     RoundHandler.startRound({ client, channelId, gameManager: module.exports, gameState });
     return true;

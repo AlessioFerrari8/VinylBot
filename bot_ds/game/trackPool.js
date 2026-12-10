@@ -17,6 +17,11 @@ const DECADES = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 // 22/11): "hip hop", "rap", "country", "edm" danno nomi a caso o niente.
 const GENRES = ['pop', 'rock', 'indie rock', 'metal', 'punk', 'r&b', 'jazz', 'blues', 'reggae', 'latin'];
 
+// Sotto questa soglia la pool di un artista non basta per due partite diverse: si
+// aggiungono i brani dei suoi album fino a ARTIST_POOL_TARGET.
+const MIN_POOL = MAX_ROUNDS * 2;
+const ARTIST_POOL_TARGET = 40;
+
 /** @type {Map<string, string[]>} scopeId (guildId o channelId) -> chiavi recenti */
 const recentTitles = new Map();
 
@@ -80,9 +85,27 @@ async function loadPool(source) {
     if (source.artist) {
         const artist = await spotify.searchArtist(source.artist);
         if (!artist) return null;
-        return spotify.getArtistTracks(artist);
+        const tracks = await spotify.getArtistTracks(artist);
+        if (dedupeTracks(tracks).length >= MIN_POOL) return tracks;
+        // la search da' al massimo 8 pagine da 5: per molti artisti (Queen: 10 brani
+        // unici) non bastano per due partite senza ripetizioni
+        const extra = await spotify.getArtistAlbumTracks(
+            artist, more => dedupeTracks(tracks.concat(more)).length >= ARTIST_POOL_TARGET,
+        );
+        return tracks.concat(extra);
     }
     return spotify.getTracksByFilter(source);
+}
+
+/**
+ * Round della partita: con una pool corta si gioca meno, cosi' i brani non si
+ * ripetono e restano canzoni per la partita dopo.
+ * @returns {{rounds: number, notice: string|null}} notice: avviso per l'utente
+ */
+function roundsFor(poolSize, source) {
+    if (poolSize >= MIN_POOL) return { rounds: MAX_ROUNDS, notice: null };
+    const rounds = Math.max(1, Math.min(MAX_ROUNDS, Math.floor(poolSize / 2)));
+    return { rounds, notice: `Only ${poolSize} songs available for ${describeSource(source)}: short game.` };
 }
 
 /**
@@ -163,5 +186,5 @@ function pickTrack(scopeId, gameState) {
 
 module.exports = {
     MAX_ROUNDS, DECADES, GENRES, cleanTitle, trackKey, dedupeTracks, preparePool, loadPool,
-    validateSource, describeSource, avoidSetFor, pickTrack,
+    roundsFor, validateSource, describeSource, avoidSetFor, pickTrack,
 };

@@ -14,7 +14,7 @@ const LocalMusicManager = require('./LocalMusicManager');
 const AiOpponent = require('./AiOpponent');
 const { buildQuestion, isCorrectAnswer } = require('./questions');
 const {
-    MAX_ROUNDS, preparePool, loadPool, validateSource, describeSource,
+    preparePool, loadPool, roundsFor, validateSource, describeSource,
     avoidSetFor, pickTrack,
 } = require('./trackPool');
 
@@ -223,6 +223,7 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
     // Il pool si carica PRIMA di entrare nel canale vocale: se l'artista non esiste
     // non ha senso far entrare e uscire il bot.
     let tracks;
+    let length = null;
     if (daily) {
         tracks = daily.tracks;
     } else {
@@ -231,6 +232,7 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
         if (raw === null) return fail(`Artist not found: **${source.artist}**`);
         tracks = preparePool(raw, mode);
         if (!tracks.length) return fail(`No tracks found for **${describeSource(source)}**.`);
+        length = roundsFor(tracks.length, source);
     }
 
     const connection = joinVoiceChannel({
@@ -263,7 +265,7 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
         playedTracks: [],
         avoidTitles: daily ? new Set() : avoidSetFor(guild.id),
         fixedOrder: Boolean(daily),
-        maxRounds: daily ? tracks.length : MAX_ROUNDS,
+        maxRounds: daily ? tracks.length : length.rounds,
         mode: daily ? 'song' : mode,
         sourceLabel: daily ? null : describeSource(source),
         serverName: guild.name,
@@ -309,7 +311,8 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
 
     const title = daily ? "📅 **Today's challenge** — " : '';
     const vsAi = opponent ? ` — vs 🤖 AI (${opponent})` : '';
-    await interaction.editReply(`${title}Round 1/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}${vsAi}`)
+    const notice = length?.notice ? `⚠️ ${length.notice}\n` : '';
+    await interaction.editReply(`${notice}${title}Round 1/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}${vsAi}`)
         .catch(err => console.error('[startGame] reply failed:', err.message));
 
     RoundHandler.startRound(interaction, module.exports, gameState);

@@ -163,7 +163,13 @@ Only names, points and badges go out: no user ids, no play times. Cards have no 
 
 ### Genres
 
-Spotify's track search with a `genre:` filter returns mostly unknown songs, so a genre game takes the tracks of the top artists for that genre instead. That works well only for some genres, so the option is limited to: pop, rock, indie rock, metal, punk, r&b, jazz, blues, reggae, latin.
+Spotify's track search with a `genre:` filter returns mostly unknown songs, so a genre game takes the tracks of the top artists for that genre instead. The artist search mixes in unrelated names too, and Spotify no longer sends `genres`/`popularity` to client-credential apps, so the bot falls back to a curated list of artists per genre (`game/genreSeeds.js`). The option is limited to: pop, rock, indie rock, metal, punk, r&b, jazz, blues, reggae, latin.
+
+### Song pools
+
+- An artist game starts from Spotify's search (at most ~40 results); when that gives fewer than 20 different songs, the artist's albums and singles fill the pool up to about 40 (live and reissue editions skipped).
+- If the pool is still short, the game gets fewer rounds (half the pool, at most 10) and says so: "Only N songs available for X: short game."
+- Titles keep their inner hyphens ("Anti-Hero", "L-O-V-E"); only Spotify's " - Remastered 2011"-style suffixes are cut. "anti hero" and "antihero" both count as right.
 
 ### Known limitations
 

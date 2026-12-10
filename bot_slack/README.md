@@ -126,3 +126,5 @@ For each round the bot needs a ~15s mp3 of the chosen song, and tries these sour
 Spotify's own `preview_url` isn't used: with client credentials it's always empty.
 
 So set `DEPLOY_ENV=local` when running on your own machine (full fallback chain) and `DEPLOY_ENV=vps` when deployed on a server (iTunes/Deezer previews + local files only — YouTube would just be dead weight there).
+
+Song pools work like the Discord bot's: an artist with fewer than 20 songs in Spotify's search gets their albums and singles added (up to about 40 songs), a pool that stays short plays fewer rounds with a "short game" notice, and genres use a curated artist list (`game/genreSeeds.js`).
