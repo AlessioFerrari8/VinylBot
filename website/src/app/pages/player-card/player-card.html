@@ -2,7 +2,8 @@
   @if (card.isLoading()) {
     <p class="text-white/40">Loading…</p>
   } @else if (card.error()) {
-    <p class="text-white/50">{{ notFound() ? "This card doesn't exist." : "Couldn't load this card, try again in a minute." }}</p>
+    <h1 class="font-display text-4xl font-bold tracking-tight text-white">{{ notFound() ? 'Card not found' : "Couldn't load this card" }}</h1>
+    <p class="mt-3 text-white/50">{{ notFound() ? 'The link may be wrong. Run /card again to get yours.' : 'Try again in a minute.' }}</p>
   } @else if (card.hasValue()) {
     @let c = card.value();
     <article class="rounded-2xl border border-vb-border bg-vb-card p-8">
