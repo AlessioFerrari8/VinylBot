@@ -42,14 +42,14 @@ function createRouter() {
 
     router.get('/api/leaderboard', wrap(async (req, res) => {
         const { platform = 'discord', period = 'all' } = req.query;
-        if (!stats.PLATFORMS[platform] || !PERIODS.includes(period)) return res.status(400).json({ error: 'bad query' });
+        if (!Object.hasOwn(stats.PLATFORMS, platform) || !PERIODS.includes(period)) return res.status(400).json({ error: 'bad query' });
         res.json({ rows: await stats.leaderboard(platform, period) });
     }));
 
     router.get('/api/servers/:platform/:id', wrap(async (req, res) => {
         const { platform, id } = req.params;
         const period = PERIODS.includes(req.query.period) ? req.query.period : 'all';
-        if (!stats.PLATFORMS[platform] || !SCOPE_ID.test(id)) return res.status(404).json({ error: 'not found' });
+        if (!Object.hasOwn(stats.PLATFORMS, platform) || !SCOPE_ID.test(id)) return res.status(404).json({ error: 'not found' });
         const [name, rows, allTime] = await Promise.all([
             stats.serverName(platform, id),
             stats.leaderboard(platform, period, id),

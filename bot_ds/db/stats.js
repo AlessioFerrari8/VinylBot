@@ -14,24 +14,77 @@ const { getBadge } = require('./firestore');
 
 const db = admin.firestore();
 
-const PLATFORMS = {
-    discord: { collection: 'scores', scopeField: 'guildId' },
-    slack: { collection: 'slack_scores', scopeField: 'teamId' },
-};
+// prototipo nullo + freeze: PLATFORMS['constructor'] o ['__proto__'] non esistono,
+// e nessun modulo puo' aggiungere piattaforme a runtime
+const PLATFORMS = Object.freeze(Object.assign(Object.create(null), {
+    discord: Object.freeze({ collection: 'scores', scopeField: 'guildId' }),
+    slack: Object.freeze({ collection: 'slack_scores', scopeField: 'teamId' }),
+}));
 const PERIOD_DAYS = { week: 7, month: 30 };
 const LIMIT = 50;
+// su "tutti i server" lo stesso utente ha un documento per server: leggo piu' righe
+// del limite cosi' le somme per utente restano giuste anche per chi gioca in piu' server
+const GLOBAL_DOCS = LIMIT * 4;
 const CACHE_MS = 60_000;
-const CACHE_MAX = 500;
+const NEGATIVE_MS = 15_000;
+const LRU_MAX = 500;
+const NEGATIVE_MAX = 1000;
 
-const cache = new Map();
+// classifiche globali: al massimo 2 piattaforme x 3 periodi, chiavi fisse, mai sfrattate
+const globalCache = new Map();
+// server e card: chiavi scelte da chi chiama l'API, quindi LRU a dimensione fissa
+const lru = new Map();
+// risultati vuoti (card inesistenti, server mai visti) a parte e per poco: chi prova id
+// a caso non riempie la LRU e non butta fuori le card vere
+const negatives = new Map();
+// richieste gia' partite: chi arriva nel frattempo aspetta la stessa Promise
+const inflight = new Map();
 
-async function cached(key, load) {
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < CACHE_MS) return hit.data;
-    const data = await load();
-    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
-    cache.set(key, { at: Date.now(), data });
-    return data;
+const isEmpty = data => data == null || (Array.isArray(data) && data.length === 0);
+
+function remember(map, key, entry, max) {
+    map.delete(key); // reinserire sposta in fondo: l'ordine della Map fa da LRU
+    if (map.size >= max) map.delete(map.keys().next().value);
+    map.set(key, entry);
+}
+
+/**
+ * @param {string} key
+ * @param {() => Promise<any>} load
+ * @param {boolean} [global] - true solo per le classifiche globali
+ */
+function cached(key, load, global = false) {
+    const now = Date.now();
+    const store = global ? globalCache : lru;
+
+    const hit = store.get(key);
+    if (hit && now - hit.at < CACHE_MS) {
+        if (!global) remember(lru, key, hit, LRU_MAX);
+        return Promise.resolve(hit.data);
+    }
+    const miss = negatives.get(key);
+    if (miss && now - miss.at < NEGATIVE_MS) return Promise.resolve(miss.data);
+
+    const pending = inflight.get(key);
+    if (pending) return pending;
+
+    const promise = load()
+        .then(data => {
+            const entry = { at: Date.now(), data };
+            if (isEmpty(data) && !global) {
+                store.delete(key);
+                remember(negatives, key, entry, NEGATIVE_MAX);
+            } else {
+                negatives.delete(key);
+                if (global) globalCache.set(key, entry);
+                else remember(lru, key, entry, LRU_MAX);
+            }
+            return data;
+        })
+        // gli errori non finiscono in cache: la prossima richiesta riprova
+        .finally(() => inflight.delete(key));
+    inflight.set(key, promise);
+    return promise;
 }
 
 function toRows(totals) {
@@ -61,8 +114,10 @@ async function leaderboard(platform, period, scopeId) {
         const totals = new Map();
 
         if (period === 'all') {
-            let query = db.collection(collection);
-            if (scopeId) query = query.where(scopeField, '==', scopeId).orderBy('points', 'desc').limit(LIMIT);
+            // mai l'intera collection: solo i documenti con piu' punti
+            const query = scopeId
+                ? db.collection(collection).where(scopeField, '==', scopeId).orderBy('points', 'desc').limit(LIMIT)
+                : db.collection(collection).orderBy('points', 'desc').limit(GLOBAL_DOCS);
             const snap = await query.get();
             snap.forEach(doc => {
                 const d = doc.data();
@@ -78,7 +133,7 @@ async function leaderboard(platform, period, scopeId) {
             });
         }
         return toRows(totals);
-    });
+    }, !scopeId);
 }
 
 async function serverName(platform, scopeId) {
