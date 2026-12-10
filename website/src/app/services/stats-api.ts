@@ -21,9 +21,41 @@ export interface LeaderboardRow {
   badge: Badge;
 }
 
+export type AiLevel = 'easy' | 'medium' | 'hard';
+
+export interface AiResult {
+  wins: number;
+  losses: number;
+  draws: number;
+}
+
+/** Record contro l'AI per difficolta': solo le difficolta' giocate. */
+export type VsAiRecord = Partial<Record<AiLevel, AiResult>>;
+
+export interface AiRow extends AiResult {
+  label: string;
+}
+
+const AI_LEVELS: { key: AiLevel; label: string }[] = [
+  { key: 'easy', label: 'Easy' },
+  { key: 'medium', label: 'Medium' },
+  { key: 'hard', label: 'Hard' },
+];
+
+/** Righe da mostrare, in ordine di difficolta'. Vuoto se non ha mai giocato contro l'AI. */
+export function aiRows(record: VsAiRecord | null | undefined): AiRow[] {
+  if (!record) return [];
+  return AI_LEVELS.flatMap(({ key, label }) => {
+    const r = record[key];
+    return r ? [{ label, wins: r.wins, losses: r.losses, draws: r.draws }] : [];
+  });
+}
+
 export interface Board {
   name: string | null;
   rows: LeaderboardRow[];
+  /** solo per la pagina di un server */
+  vsAi?: VsAiRecord | null;
 }
 
 export interface DailyRow {
@@ -42,6 +74,7 @@ export interface Card {
   streak: number;
   maxStreak: number;
   rank: number;
+  vsAi?: VsAiRecord | null;
   serverPath: string | null;
 }
 

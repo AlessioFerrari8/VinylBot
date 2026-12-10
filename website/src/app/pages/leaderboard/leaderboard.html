@@ -49,5 +49,32 @@
         <li class="px-5 py-6 text-white/50">No points in this period yet.</li>
       }
     </ol>
+
+    @if (aiRows().length) {
+      <section class="mt-12" aria-labelledby="vs-ai-title">
+        <h2 id="vs-ai-title" class="font-display text-2xl font-bold tracking-tight text-white">Against the AI</h2>
+        <p class="mt-2 text-sm text-white/50">Games this {{ selectedPlatform() === 'slack' ? 'workspace' : 'server' }} played against the AI opponent, all time.</p>
+        <table class="mt-5 w-full overflow-hidden rounded-2xl border border-vb-border bg-vb-card text-left">
+          <thead class="text-xs uppercase tracking-wider text-white/35">
+            <tr>
+              <th scope="col" class="px-5 py-3 font-medium">Difficulty</th>
+              <th scope="col" class="px-5 py-3 text-right font-medium">Won</th>
+              <th scope="col" class="px-5 py-3 text-right font-medium">Lost</th>
+              <th scope="col" class="px-5 py-3 text-right font-medium">Draw</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-vb-border">
+            @for (r of aiRows(); track r.label) {
+              <tr>
+                <th scope="row" class="px-5 py-3.5 font-medium text-white">{{ r.label }}</th>
+                <td class="px-5 py-3.5 text-right font-mono tabular-nums text-white">{{ r.wins }}</td>
+                <td class="px-5 py-3.5 text-right font-mono tabular-nums text-white/70">{{ r.losses }}</td>
+                <td class="px-5 py-3.5 text-right font-mono tabular-nums text-white/50">{{ r.draws }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+    }
   }
 </main>

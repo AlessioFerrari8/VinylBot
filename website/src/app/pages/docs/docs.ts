@@ -30,7 +30,7 @@ export class Docs {
     { cmd: '/quiz_skip', desc: 'Skip to the next song in the game' },
     { cmd: '/quiz_stop', desc: 'Stop the current game session' },
     { cmd: '/leaderboard [global] [web]', desc: 'Server rankings with badges (web links the page on this site)' },
-    { cmd: '/stats', desc: 'Show your personal statistics & streaks' },
+    { cmd: '/stats', desc: 'Show your stats, streaks and record against the AI' },
     { cmd: '/streak', desc: 'Show your current win streak' },
   ];
 
@@ -53,7 +53,7 @@ export class Docs {
     { cmd: '/vinylbot-quiz_skip', desc: 'Skip to the next round' },
     { cmd: '/vinylbot-quiz_stop', desc: 'Stop the current game' },
     { cmd: '/vinylbot-leaderboard [global]', desc: 'Workspace leaderboard with badges (add global to aggregate across workspaces)' },
-    { cmd: '/vinylbot-stats', desc: 'Show your personal statistics & streak' },
+    { cmd: '/vinylbot-stats', desc: 'Show your stats, streak and record against the AI' },
     { cmd: '/vinylbot-streak', desc: 'Show your current and best streak' },
     { cmd: '/vinylbot-ping', desc: 'Check if the bot is alive' },
   ];

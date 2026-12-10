@@ -1,6 +1,6 @@
 import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
-import { Board, Period, Platform, StatsApi } from '../../services/stats-api';
+import { Board, Period, Platform, StatsApi, aiRows } from '../../services/stats-api';
 
 /** Classifica globale (/leaderboard) o di un server (/s/:platform/:id). */
 @Component({
@@ -33,6 +33,9 @@ export class Leaderboard {
   });
 
   readonly rows = computed(() => (this.board.hasValue() ? this.board.value().rows : []));
+
+  // record del server contro l'AI: di sempre, non dipende dal periodo scelto
+  readonly aiRows = computed(() => (this.board.hasValue() ? aiRows(this.board.value().vsAi) : []));
 
   readonly title = computed(() => {
     if (!this.id()) return 'Leaderboard';

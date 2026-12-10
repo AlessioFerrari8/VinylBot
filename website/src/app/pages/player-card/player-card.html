@@ -28,6 +28,22 @@
         </div>
       </dl>
 
+      @if (aiRows().length) {
+        <div class="mt-6 border-t border-vb-border pt-6">
+          <p class="text-xs uppercase tracking-wider text-white/35">Against the AI</p>
+          <ul class="mt-2 space-y-1">
+            @for (r of aiRows(); track r.label) {
+              <li class="flex justify-between text-white">
+                <span>{{ r.label }}</span>
+                <span class="font-mono tabular-nums text-white/70">
+                  {{ r.wins }}W · {{ r.losses }}L@if (r.draws) { · {{ r.draws }}D}
+                </span>
+              </li>
+            }
+          </ul>
+        </div>
+      }
+
       @if (c.serverName && c.serverPath) {
         <a [routerLink]="c.serverPath" class="mt-8 inline-block text-sm font-medium text-vb-purple hover:underline">
           {{ c.serverName }} leaderboard →

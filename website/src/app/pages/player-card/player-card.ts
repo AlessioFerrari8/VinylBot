@@ -2,7 +2,7 @@ import { HttpErrorResponse, httpResource } from '@angular/common/http';
 import { Component, DestroyRef, computed, inject, input } from '@angular/core';
 import { Meta } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
-import { Card, StatsApi } from '../../services/stats-api';
+import { Card, StatsApi, aiRows } from '../../services/stats-api';
 
 /** Card di un giocatore: si raggiunge solo dal link con l'id casuale (/card/:id). */
 @Component({
@@ -15,6 +15,8 @@ export class PlayerCard {
 
   readonly id = input.required<string>();
   readonly card = httpResource<Card>(() => this.api.cardUrl(this.id()));
+
+  readonly aiRows = computed(() => (this.card.hasValue() ? aiRows(this.card.value().vsAi) : []));
 
   readonly notFound = computed(() => (this.card.error() as HttpErrorResponse | undefined)?.status === 404);
 
