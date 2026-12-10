@@ -4,9 +4,12 @@ services:
     # FIREBASE_CREDENTIALS va nel .env come JSON compatto su una riga (vedi README):
     # il file delle credenziali non entra piu' nell'immagine
     env_file: .env
-    # solo localhost: da fuori si passa dall'ingress della Nest (HTTPS), non dalla porta
+    # L'ingress della Nest arriva da 10.60.1.2 sull'interfaccia della VM, non da
+    # localhost: con "127.0.0.1:" Docker non inoltra quel traffico e il dominio da' 502.
+    # Il filtro lo fa docker-firewall.sh (DOCKER-USER apre la porta solo all'ingress);
+    # 0.0.0.0 esplicito = solo IPv4, nessun listener IPv6 fuori da quelle regole.
     ports:
-      - "127.0.0.1:8889:8889"
+      - "0.0.0.0:8889:8889"
     dns:
       - 8.8.8.8
       - 8.8.4.4

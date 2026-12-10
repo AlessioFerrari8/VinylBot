@@ -42,7 +42,7 @@ This will compile your project and store the build artifacts in the `dist/` dire
 
 ## Deploy
 
-`docker compose up -d --build` builds the site and serves it with nginx on `127.0.0.1:8080`. `nginx.conf` caches the hashed bundles (`main-XXXXXXXX.js`) for a year, revalidates `index.html` on every load and caches images for 7 days. The security headers (CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy`) are in `security-headers.conf`, included in every `location` because an `add_header` inside a location drops the ones set on the server. If the site starts calling a new domain, add it to `connect-src` there.
+`docker compose up -d --build` builds the site and serves it with nginx on port 8080 of every IPv4 interface: on the Nest the HTTPS ingress reaches the VM from another address, not through localhost, and the firewall decides who can connect. `nginx.conf` caches the hashed bundles (`main-XXXXXXXX.js`) for a year, revalidates `index.html` on every load and caches images for 7 days. The security headers (CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy`) are in `security-headers.conf`, included in every `location` because an `add_header` inside a location drops the ones set on the server. If the site starts calling a new domain, add it to `connect-src` there.
 
 ## Running unit tests
 

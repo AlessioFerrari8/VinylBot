@@ -284,7 +284,8 @@
             <h3 class="mt-10 font-display text-xl font-semibold text-white">Docker Compose</h3>
             <p class="mt-2 text-sm leading-relaxed text-white/55">
               Same <code class="code-chip">.env</code> as above, no Node.js needed on the
-              host. The port is published on 127.0.0.1 only.
+              host. Port 8888 is published on every IPv4 interface, so keep it behind a
+              firewall or a reverse proxy.
             </p>
             <pre class="mt-3 overflow-x-auto rounded-xl border border-vb-border bg-vb-card p-4 font-mono text-sm leading-relaxed text-white/75">{{ dockerSnippet }}</pre>
 

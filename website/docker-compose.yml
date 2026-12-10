@@ -1,7 +1,10 @@
 services:
   vinylbot-website:
     build: .
-    # solo localhost: da fuori si passa dall'ingress della Nest
+    # L'ingress della Nest arriva da 10.60.1.2 sull'interfaccia della VM, non da
+    # localhost: con "127.0.0.1:" Docker non inoltra quel traffico e il dominio da' 502.
+    # Il filtro lo fa docker-firewall.sh (DOCKER-USER apre la porta solo all'ingress);
+    # 0.0.0.0 esplicito = solo IPv4, nessun listener IPv6 fuori da quelle regole.
     ports:
-      - "127.0.0.1:8080:80"
+      - "0.0.0.0:8080:80"
     restart: unless-stopped

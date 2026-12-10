@@ -85,38 +85,25 @@ echo "FIREBASE_CREDENTIALS=$(jq -c . vinylbot-55b21-firebase-adminsdk-fbsvc-3742
 docker compose up -d --build
 ```
 
-The image runs as the unprivileged `node` user and never contains secrets (`.env` and the Firebase JSON are excluded by `.dockerignore`): Firebase credentials come from `FIREBASE_CREDENTIALS` in `.env`. The port is published on `127.0.0.1` only, and a healthcheck hits `/health` every 30s.
+The image runs as the unprivileged `node` user and never contains secrets (`.env` and the Firebase JSON are excluded by `.dockerignore`): Firebase credentials come from `FIREBASE_CREDENTIALS` in `.env`. The port is published on every IPv4 interface (`0.0.0.0:8889`): on the Nest the HTTPS ingress reaches the VM from another address, not through localhost, so a `127.0.0.1` binding would leave the domain answering 502. Who can connect is up to the firewall (see below). A healthcheck hits `/health` every 30s.
 
-### Deploying to the VPS (build locally, ship the image)
+### Deploying on the Nest
 
-Building on the VPS itself needs more RAM than it has to spare. Instead, build the image here and ship it as a tar — the VPS only ever runs `docker load` + `docker run`, no `npm install`, no compiling.
+On the VPS, from the repo folder:
 
 ```bash
-# 1. Build & save locally
-docker build -t vinylbot-slack:latest .
-docker save vinylbot-slack:latest | gzip > vinylbot-slack.tar.gz
-
-# 2. Prepare a production .env (same as .env.example but DEPLOY_ENV=vps, and
-#    FIREBASE_CREDENTIALS as a one-line compact JSON instead of the file —
-#    docker's --env-file breaks on multi-line/pretty-printed values)
-#    FIREBASE_CREDENTIALS=$(jq -c . vinylbot-55b21-firebase-adminsdk-fbsvc-3742d0f090.json)
-
-# 3. Ship both to the VPS
-scp vinylbot-slack.tar.gz vinylbot-slack.env alessio@hackclub.app:~
-
-# 4. On the VPS: load and (re)run
-ssh alessio@hackclub.app '
-  docker load -i ~/vinylbot-slack.tar.gz
-  docker rm -f vinylbot-slack 2>/dev/null
-  docker run -d --name vinylbot-slack --network host \
-    --dns 8.8.8.8 --dns 8.8.4.4 \
-    --env-file ~/vinylbot-slack.env \
-    --restart unless-stopped \
-    vinylbot-slack:latest
-'
+git pull
+cd bot_slack
+docker compose up -d --build
+docker compose ps                 # the container turns "healthy" within a minute
+docker compose logs --tail 30     # look for "Now connected to Slack"
 ```
 
-Check it's actually up: `ssh alessio@hackclub.app "docker logs vinylbot-slack --tail 30 && curl -s localhost:8889/health"` — look for `Now connected to Slack` and `{"status":"online"}`.
+Then, from your own machine, `curl -s https://vinylbot-slack.alessio.hackclub.app/health` should answer `{"status":"online",...}`.
+
+The domain's target port (Nest panel → Domains) also needs a rule for the ingress IP in `/usr/local/sbin/docker-firewall.sh`, and the script has to be run again after every edit: without it the container is up and healthy but the domain doesn't answer.
+
+If the VPS runs out of memory while building, build on your machine and move the image: `docker compose build && docker save bot_slack-vinylbot | gzip | ssh alessio@hackclub.app 'gunzip | docker load'`, then `docker compose up -d` without `--build` on the VPS. Compose names the image after the folder and the service, so the folder has to be called `bot_slack` on both sides.
 
 ## Notes
 

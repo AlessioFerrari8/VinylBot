@@ -9,9 +9,12 @@ services:
     volumes:
       - ./data:/app/data
       - ./cookies.txt:/app/cookies.txt:ro
-    # solo localhost: da fuori si passa dall'ingress della Nest (HTTPS), non dalla porta
+    # L'ingress della Nest arriva da 10.60.1.2 sull'interfaccia della VM, non da
+    # localhost: con "127.0.0.1:" Docker non inoltra quel traffico e il dominio da' 502.
+    # Il filtro lo fa docker-firewall.sh (DOCKER-USER apre la porta solo all'ingress);
+    # 0.0.0.0 esplicito = solo IPv4, nessun listener IPv6 fuori da quelle regole.
     ports:
-      - "127.0.0.1:8888:8888"
+      - "0.0.0.0:8888:8888"
     dns:
       - 8.8.8.8
       - 8.8.4.4
