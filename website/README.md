@@ -16,6 +16,14 @@ The leaderboard, daily and card pages read from the API on `bot_ds`. With `npm s
 
 Invite and community links live in `src/app/links.ts`. `DISCORD_SERVER` is empty until there's a public server: while it's empty, the "Play on our Discord" links don't show.
 
+## Tests
+
+```bash
+npx ng test --watch=false   # Vitest, once
+```
+
+The specs sit next to the code (`*.spec.ts`). Right now they cover the chat transcript on the landing page: the parser that draws the bots' Discord and Slack messages, and the example game, whose Game Over has to add up.
+
 ## Build
 
 ```bash

@@ -1,0 +1,142 @@
+<figure class="overflow-hidden rounded-2xl border border-vb-border bg-vb-card shadow-2xl shadow-black/50">
+  <figcaption class="sr-only">{{ label() }}</figcaption>
+
+  <div aria-hidden="true" class="flex items-center gap-2 border-b border-vb-border bg-white/[0.02] px-4 py-3">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4 text-white/50">
+      <line x1="4" x2="20" y1="9" y2="9" /><line x1="4" x2="20" y1="15" y2="15" /><line x1="10" x2="8" y1="3" y2="21" /><line x1="16" x2="14" y1="3" y2="21" />
+    </svg>
+    <span class="text-sm text-white" [class]="discord() ? 'font-semibold' : 'font-bold'">{{ channel() }}</span>
+    <span class="ml-auto flex items-center gap-1.5 text-xs font-medium text-white/55">
+      <span class="h-2 w-2 rounded-full" [class]="discord() ? 'bg-vb-discord' : 'bg-vb-slack'"></span>
+      {{ discord() ? 'Discord' : 'Slack' }}
+    </span>
+  </div>
+
+  <ol role="list" class="px-3 pb-4 pt-3 sm:px-4">
+    @for (row of rows(); track $index) {
+      <li
+        [class]="row.grouped ? 'mt-1' : $first ? '' : 'mt-3.5'"
+        [class.chat-in]="replay()"
+        [style.animation-delay.ms]="replay() ? row.delay : null"
+      >
+        @if (row.msg.divider) {
+          @if (discord()) {
+            <div class="mb-3.5 flex items-center gap-2 text-xs font-semibold text-white/50">
+              <span aria-hidden="true" class="h-px flex-1 bg-white/10"></span>
+              {{ row.msg.divider }}
+              <span aria-hidden="true" class="h-px flex-1 bg-white/10"></span>
+            </div>
+          } @else {
+            <div class="relative mb-3.5 flex justify-center">
+              <span aria-hidden="true" class="absolute inset-x-0 top-1/2 h-px bg-white/10"></span>
+              <span class="relative rounded-full border border-white/10 bg-vb-card px-3 py-0.5 text-xs font-bold text-white/70">{{ row.msg.divider }}</span>
+            </div>
+          }
+        }
+
+        @if (row.msg.command; as cmd) {
+          <p class="relative mb-1 flex items-center gap-1 pl-[3.25rem] text-[13px] leading-5 text-white/55">
+            <span aria-hidden="true" class="absolute left-[1.15rem] top-2.5 h-3 w-7 rounded-tl-md border-l-2 border-t-2 border-white/15"></span>
+            <span aria-hidden="true" class="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold" [class]="cmd.by.tone ?? ''">{{ cmd.by.name[0].toUpperCase() }}</span>
+            <span class="font-medium text-white/80">{{ cmd.by.name }}</span>
+            used
+            <span class="text-[#00a8fc]">/{{ cmd.name }}</span>
+          </p>
+        }
+
+        <div class="flex gap-3">
+          <div class="shrink-0" [class]="discord() ? 'w-10' : 'w-9'">
+            @if (!row.grouped) {
+              @if (row.msg.from.bot) {
+                <img src="/VinylBot_icon_small.png" alt="" width="40" height="40" decoding="async" [class]="discord() ? 'h-10 w-10 rounded-full' : 'h-9 w-9 rounded-lg'" />
+              } @else {
+                <span aria-hidden="true" class="flex items-center justify-center text-sm font-semibold" [class]="(row.msg.from.tone ?? '') + (discord() ? ' h-10 w-10 rounded-full' : ' h-9 w-9 rounded-lg')">{{ row.msg.from.name[0].toUpperCase() }}</span>
+              }
+            } @else {
+              <time aria-hidden="true" class="block pt-1 text-right text-[11px] leading-4 text-white/50 tabular-nums" [attr.datetime]="'PT' + row.seconds + 'S'">{{ row.msg.at }}</time>
+            }
+          </div>
+
+          <div class="min-w-0 flex-1">
+            @if (!row.grouped) {
+              <p class="flex flex-wrap items-center gap-x-1.5 leading-5">
+                <span class="text-[15px] text-white" [class]="discord() ? 'font-semibold' : 'font-bold'">{{ row.msg.from.name }}</span>
+                @if (row.msg.from.bot) {
+                  <span class="rounded-[3px] px-1 text-[10px] font-semibold leading-4" [class]="discord() ? 'bg-vb-discord text-white' : 'bg-white/10 text-white/60'">APP</span>
+                }
+                <time class="text-xs text-white/50 tabular-nums" [attr.datetime]="'PT' + row.seconds + 'S'">{{ row.msg.at }}</time>
+              </p>
+            } @else {
+              <span class="sr-only">{{ row.msg.from.name }}, {{ row.msg.at }}:</span>
+            }
+
+            <div
+              class="text-[15px] text-white/85 [overflow-wrap:anywhere]"
+              [class]="discord() ? 'leading-[1.375rem]' : 'leading-[1.4667]'"
+            >
+              @if (row.msg.accent; as accent) {
+                <div class="relative mt-1 max-w-md overflow-hidden rounded-lg border border-white/10 bg-white/[0.03] py-3 pl-5 pr-4">
+                  <span aria-hidden="true" class="absolute inset-y-0 left-0 w-1" [style.background-color]="accent"></span>
+                  <ng-container *ngTemplateOutlet="text; context: { $implicit: row.lines }" />
+                </div>
+              } @else {
+                <ng-container *ngTemplateOutlet="text; context: { $implicit: row.lines }" />
+              }
+            </div>
+
+            @if (row.msg.file; as file) {
+              <div class="mt-2 flex max-w-xs items-center gap-3 rounded-lg border border-white/10 bg-white/[0.03] p-2.5 pr-4">
+                <span aria-hidden="true" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-vb-slack/15 text-vb-slack">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-[18px] w-[18px]">
+                    <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
+                  </svg>
+                </span>
+                <span class="min-w-0">
+                  <span class="block truncate text-sm font-bold text-white">{{ file.name }}</span>
+                  <span class="block text-xs text-white/55">MP3 · {{ file.length }}</span>
+                </span>
+              </div>
+            }
+          </div>
+        </div>
+      </li>
+    }
+  </ol>
+</figure>
+
+<ng-template #text let-lines>
+  @for (line of lines; track $index) {
+    @if (line.segments.length === 0) {
+      <span aria-hidden="true" class="block h-[1lh]"></span>
+    } @else if (line.n) {
+      <span class="flex">
+        <span class="w-7 shrink-0 whitespace-nowrap pr-1.5 text-right tabular-nums">{{ line.n }}</span>
+        <span class="min-w-0"><ng-container *ngTemplateOutlet="segments; context: { $implicit: line.segments }" /></span>
+      </span>
+    } @else {
+      <span class="block"><ng-container *ngTemplateOutlet="segments; context: { $implicit: line.segments }" /></span>
+    }
+  }
+</ng-template>
+
+<ng-template #segments let-segments>
+  @for (seg of segments; track $index) {
+    @switch (seg.kind) {
+      @case ('mention') {
+        <span class="whitespace-nowrap rounded-[3px] px-0.5" [class]="(discord() ? 'bg-vb-discord/30 text-[#c9cdfb]' : 'bg-[#1d9bd1]/15 text-[#1d9bd1]') + (seg.bold ? ' font-bold' : ' font-medium')">&#64;{{ seg.text }}</span>
+      }
+      @case ('link') {
+        <span [class]="discord() ? 'text-[#00a8fc]' : 'text-[#1d9bd1]'" [class.font-bold]="seg.bold">{{ seg.text }}</span>
+      }
+      @case ('code') {
+        <code class="rounded border border-white/10 bg-white/[0.05] px-1 py-px font-mono text-[0.82em] text-[#e8912d]">{{ seg.text }}</code>
+      }
+      @case ('mask') {
+        <span class="tracking-[0.12em]" [class.font-bold]="seg.bold">{{ seg.text }}</span>
+      }
+      @default {
+        <span [class.font-bold]="seg.bold" [class.italic]="seg.italic">{{ seg.text }}</span>
+      }
+    }
+  }
+</ng-template>

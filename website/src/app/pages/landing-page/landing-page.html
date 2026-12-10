@@ -56,17 +56,26 @@
             </p>
           </div>
 
-          <div class="relative h-[420px] w-full md:h-[500px]">
+          <div class="relative mx-auto w-full max-w-xl pt-16 sm:pt-24 lg:max-w-none">
             <div aria-hidden="true" class="absolute -right-10 top-4 h-72 w-72 rounded-full bg-vb-discord/30 blur-[90px]"></div>
             <div aria-hidden="true" class="absolute bottom-0 left-0 h-64 w-64 rounded-full bg-vb-slack/25 blur-[90px]"></div>
 
-            <div class="absolute right-2 top-0 w-[78%] rotate-[4deg] overflow-hidden rounded-2xl border border-vb-border bg-vb-card shadow-2xl shadow-black/60">
-              <img src="/slack-mockup.webp" alt="Mockup of VinylBot in a Slack channel" width="1024" height="1024" class="h-auto w-full" />
-            </div>
-
-            <div class="absolute -left-2 bottom-2 w-[82%] -rotate-[3deg] overflow-hidden rounded-2xl border border-vb-border bg-vb-card shadow-2xl shadow-black/70">
-              <img src="/discord-mockup.webp" alt="Mockup of VinylBot in a Discord channel" width="1024" height="1024" class="h-auto w-full" />
-            </div>
+            <!-- lo stesso round su Slack, dietro: solo uno scorcio, il testo intero e' piu' giu' -->
+            <app-chat-window
+              aria-hidden="true"
+              inert
+              platform="slack"
+              [messages]="heroSlack"
+              label="Round 4 on Slack"
+              class="absolute right-0 top-0 w-[88%] rotate-[3deg] opacity-70"
+            />
+            <app-chat-window
+              platform="discord"
+              [messages]="heroDiscord"
+              [replay]="true"
+              label="Round 4 of a game on Discord: two wrong guesses, two hints, then b-side gets Reptilia by The Strokes at 0:24"
+              class="relative w-[94%]"
+            />
           </div>
         </div>
       </section>
@@ -296,57 +305,100 @@
         </div>
       </section>
 
-      <section id="screenshots" class="py-24">
+      <section id="example-game" class="py-24">
         <div class="mx-auto max-w-7xl px-4 md:px-6">
           <div class="mx-auto max-w-2xl text-center">
-            <span class="text-sm font-semibold uppercase tracking-[0.18em] text-vb-purple">Screenshots</span>
+            <span class="text-sm font-semibold uppercase tracking-[0.18em] text-vb-purple">Example game</span>
             <h2 class="mt-3 font-display text-4xl font-bold tracking-tight text-balance text-white md:text-5xl">
-              See VinylBot in action
+              From the first clip to Game Over
             </h2>
             <p class="mt-4 text-lg leading-relaxed text-white/50 text-pretty">
-              Mockups for now, screenshots from real games are on the way.
+              The bot's real messages, laid out the way each app shows them. The players
+              and the songs are only an example.
             </p>
           </div>
-        </div>
 
-        <div class="relative mt-14">
-          <!-- glow -->
-          <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-10 h-72 bg-[radial-gradient(50%_60%_at_50%_50%,rgba(139,125,255,0.18),transparent_70%)]"></div>
-
-          <div #shotsScroller (scroll)="onShotsScroll()" class="mx-auto flex max-w-6xl snap-x snap-mandatory gap-5 overflow-x-auto px-4 pb-4 md:px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <figure class="relative w-[85%] shrink-0 snap-center overflow-hidden rounded-3xl border border-vb-border bg-vb-card shadow-2xl shadow-black/50 sm:w-[70%] lg:w-[58%]">
-              <span class="absolute left-4 top-4 z-10 rounded-full border border-vb-border bg-vb-bg/70 px-3 py-1 text-xs font-medium text-white/70 backdrop-blur">
-                Discord
-              </span>
-              <img src="/discord-mockup.webp" alt="Mockup of VinylBot in a Discord channel" width="1024" height="1024" loading="lazy" class="h-auto w-full" />
-              <figcaption class="border-t border-vb-border bg-vb-card px-5 py-4 text-sm font-medium text-white/60">
-                Discord mockup
-              </figcaption>
-            </figure>
-
-            <figure class="relative w-[85%] shrink-0 snap-center overflow-hidden rounded-3xl border border-vb-border bg-vb-card shadow-2xl shadow-black/50 sm:w-[70%] lg:w-[58%]">
-              <span class="absolute left-4 top-4 z-10 rounded-full border border-vb-border bg-vb-bg/70 px-3 py-1 text-xs font-medium text-white/70 backdrop-blur">
-                Slack
-              </span>
-              <img src="/slack-mockup.webp" alt="Mockup of VinylBot in a Slack channel" width="1024" height="1024" loading="lazy" class="h-auto w-full" />
-              <figcaption class="border-t border-vb-border bg-vb-card px-5 py-4 text-sm font-medium text-white/60">
-                Slack mockup
-              </figcaption>
-            </figure>
+          <div class="mt-10 flex justify-center">
+            <div role="tablist" aria-label="Show the game on" (keydown)="onTabKey($event)" class="inline-flex gap-1 rounded-2xl border border-vb-border bg-vb-card p-1">
+              @for (p of platforms; track p) {
+                <button
+                  #platformTab
+                  type="button"
+                  role="tab"
+                  [id]="'game-tab-' + p"
+                  [attr.aria-selected]="shown() === p"
+                  [attr.aria-controls]="'game-panel-' + p"
+                  [tabIndex]="shown() === p ? 0 : -1"
+                  (click)="shown.set(p)"
+                  class="flex cursor-pointer items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vb-purple"
+                  [class]="shown() === p ? (p === 'discord' ? 'bg-vb-discord text-white' : 'bg-vb-slack text-white') : 'text-white/60 hover:text-white'"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-4 w-4">
+                    @if (p === 'discord') {
+                      <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />
+                    } @else {
+                      <line x1="4" x2="20" y1="9" y2="9" /><line x1="4" x2="20" y1="15" y2="15" /><line x1="10" x2="8" y1="3" y2="21" /><line x1="16" x2="14" y1="3" y2="21" />
+                    }
+                  </svg>
+                  {{ p === 'discord' ? 'Discord' : 'Slack' }}
+                </button>
+              }
+            </div>
           </div>
 
-          <!-- carousel controls -->
-          <div class="mt-6 flex items-center justify-center gap-3">
-            <button type="button" (click)="scrollShots(-1)" aria-label="Previous screenshot" class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-vb-border bg-vb-card text-white/60 transition-colors hover:text-white">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-5 w-5"><path d="m15 18-6-6 6-6" /></svg>
-            </button>
-            <div class="flex items-center gap-2">
-              <span class="h-2 rounded-full transition-all duration-300" [class]="activeShot() === 0 ? 'w-6 bg-vb-purple' : 'w-2 bg-white/20'"></span>
-              <span class="h-2 rounded-full transition-all duration-300" [class]="activeShot() === 1 ? 'w-6 bg-vb-purple' : 'w-2 bg-white/20'"></span>
-            </div>
-            <button type="button" (click)="scrollShots(1)" aria-label="Next screenshot" class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-vb-border bg-vb-card text-white/60 transition-colors hover:text-white">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-5 w-5"><path d="m9 18 6-6-6-6" /></svg>
-            </button>
+          <div class="relative mt-10">
+            <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-10 h-72 bg-[radial-gradient(50%_60%_at_50%_50%,rgba(139,125,255,0.16),transparent_70%)]"></div>
+
+            @for (p of platforms; track p) {
+              <div
+                role="tabpanel"
+                [id]="'game-panel-' + p"
+                [attr.aria-labelledby]="'game-tab-' + p"
+                [hidden]="shown() !== p"
+                tabindex="0"
+                class="relative mx-auto grid max-w-6xl items-start gap-6 rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-8 focus-visible:outline-vb-purple lg:grid-cols-2"
+              >
+                <div>
+                  <app-chat-window [platform]="p" [messages]="game[p].start" [label]="'Round 1 on ' + (p === 'discord' ? 'Discord' : 'Slack')" />
+
+                  <ul class="mt-8 space-y-4 px-1 text-[15px] leading-relaxed text-white/60">
+                    <li class="flex gap-3">
+                      <span aria-hidden="true" class="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full" [class]="p === 'discord' ? 'bg-vb-discord' : 'bg-vb-slack'"></span>
+                      <span>
+                        Times count from the start of the round.
+                        @if (p === 'discord') {
+                          The clip plays in your voice channel for 20 seconds,
+                        } @else {
+                          The clip is a 15-second mp3 in the channel,
+                        }
+                        hints arrive at 0:16, 0:22 and 0:26, and at 0:30 the bot gives the answer.
+                      </span>
+                    </li>
+                    <li class="flex gap-3">
+                      <span aria-hidden="true" class="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full" [class]="p === 'discord' ? 'bg-vb-discord' : 'bg-vb-slack'"></span>
+                      <span>
+                        Capitals, punctuation, dashes and a leading “The” don't count:
+                        “a punk” is right for A-Punk.
+                      </span>
+                    </li>
+                    <li class="flex gap-3">
+                      <span aria-hidden="true" class="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full" [class]="p === 'discord' ? 'bg-vb-discord' : 'bg-vb-slack'"></span>
+                      <span>
+                        @if (p === 'discord') {
+                          The Game Over card ranks this game, keeps the best streaks and lists
+                          every song with a link to Spotify.
+                        } @else {
+                          Hints are in monospace, so each blank is as wide as a letter and you
+                          can count them.
+                        }
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+
+                <app-chat-window [platform]="p" [messages]="game[p].end" [label]="'Round 10 and the Game Over message on ' + (p === 'discord' ? 'Discord' : 'Slack')" />
+              </div>
+            }
           </div>
         </div>
       </section>

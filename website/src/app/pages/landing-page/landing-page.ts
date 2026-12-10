@@ -1,31 +1,36 @@
-import { Component, ElementRef, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, signal, viewChildren } from '@angular/core';
+import { ChatWindow, Platform } from '../../components/chat-window/chat-window';
 import { DISCORD_INVITE, DISCORD_SERVER, SLACK_CHANNEL } from '../../links';
+import { EXAMPLE_GAME, HERO_DISCORD, HERO_SLACK } from './example-game';
 
 @Component({
   selector: 'app-landing-page',
-  imports: [],
+  imports: [ChatWindow],
   templateUrl: './landing-page.html',
 })
 export class LandingPage {
-  // carosello screenshots
-  private readonly shotsScroller = viewChild<ElementRef<HTMLDivElement>>('shotsScroller');
-  readonly activeShot = signal(0);
-
   readonly discordInvite = DISCORD_INVITE;
   readonly discordServer = DISCORD_SERVER;
   readonly slackChannel = SLACK_CHANNEL;
 
-  scrollShots(direction: number) {
-    const el = this.shotsScroller()?.nativeElement;
-    if (!el) return;
-    el.scrollBy({ left: direction * el.clientWidth * 0.7, behavior: 'smooth' });
-  }
+  // partita d'esempio: un round nella hero, la partita intera nella sezione con le tab
+  readonly heroDiscord = HERO_DISCORD;
+  readonly heroSlack = HERO_SLACK;
+  readonly game = EXAMPLE_GAME;
+  readonly platforms: readonly Platform[] = ['discord', 'slack'];
+  readonly shown = signal<Platform>('discord');
+  private readonly platformTabs = viewChildren<ElementRef<HTMLButtonElement>>('platformTab');
 
-  onShotsScroll() {
-    const el = this.shotsScroller()?.nativeElement;
-    if (!el) return;
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    this.activeShot.set(maxScroll > 0 && el.scrollLeft > maxScroll / 2 ? 1 : 0);
+  /** Tab con le frecce, Home e End, come vuole il pattern ARIA delle tab. */
+  onTabKey(event: KeyboardEvent) {
+    const count = this.platforms.length;
+    const current = this.platforms.indexOf(this.shown());
+    const target = ({ ArrowRight: current + 1, ArrowLeft: current - 1, Home: 0, End: count - 1 } as Record<string, number>)[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    const index = (target + count) % count;
+    this.shown.set(this.platforms[index]);
+    this.platformTabs()[index]?.nativeElement.focus();
   }
 
   // gradienti delle icone, a rotazione sulle card
