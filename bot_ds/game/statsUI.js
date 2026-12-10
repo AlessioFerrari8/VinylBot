@@ -117,14 +117,34 @@ function buildGameOverCard({ scores, bestStreaks, history, opponent, humanScore,
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(fitLines(lines)));
 }
 
+const AI_LEVELS = [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']];
+
 /**
- * Card delle stats personali: avatar, badge, rank, punti, streak, progresso al prossimo tier.
+ * Record contro l'AI su una riga: "🤖 vs AI: Easy **3W 1L** · Hard **0W 2L 1D**".
+ * @param {Object|null} vsAi - { easy: {wins, losses, draws}, ... } (vedi firestore.normalizeRecord)
+ * @returns {string|null} null se non ha mai giocato contro l'AI
  */
-function buildStatsCard({ userId, avatarURL, points, badge, rank, total, streak, maxStreak, nextTier, pointsToNext }) {
+function vsAiLine(vsAi) {
+    if (!vsAi) return null;
+    const parts = AI_LEVELS.filter(([key]) => vsAi[key]).map(([key, label]) => {
+        const { wins, losses, draws } = vsAi[key];
+        return `${label} **${wins}W ${losses}L${draws ? ` ${draws}D` : ''}**`;
+    });
+    return parts.length ? `🤖 vs AI: ${parts.join(' · ')}` : null;
+}
+
+/**
+ * Card delle stats personali: avatar, badge, rank, punti, streak, record contro l'AI,
+ * progresso al prossimo tier.
+ */
+function buildStatsCard({ userId, avatarURL, points, badge, rank, total, streak, maxStreak, nextTier, pointsToNext, vsAi = null }) {
     const bar = progressBar(points, nextTier);
 
-    let info = `${e('trophy')} Rank **#${rank}** of ${total}   ·   ${e('star')} **${points}** pts\n`;
+    // rank 0 = nessun punto in questo server
+    let info = `${e('trophy')} ${rank > 0 ? `Rank **#${rank}** of ${total}` : 'Unranked'}   ·   ${e('star')} **${points}** pts\n`;
     info += `${e('flame')} Streak **${streak}**   ·   Best **${maxStreak}**`;
+    const ai = vsAiLine(vsAi);
+    if (ai) info += `\n${ai}`;
     if (bar) {
         info += `\n${e('target')} Next tier: **${points}/${nextTier}** pts`;
     }
@@ -164,4 +184,4 @@ function buildStreakCard({ userId, streak, maxStreak }) {
         ));
 }
 
-module.exports = { buildLeaderboardCard, buildStatsCard, buildStreakCard, buildGameOverCard };
+module.exports = { buildLeaderboardCard, buildStatsCard, buildStreakCard, buildGameOverCard, vsAiLine };

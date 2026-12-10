@@ -172,6 +172,8 @@ async function handleMessage({ client, gameManager, channelId, userId, text }) {
     if (!round || round.roundEnded) return;
 
     round.guessers.add(userId);
+    // chi scrive anche solo una volta ha giocato: conta nel record contro l'AI
+    gameManager.getGameState(channelId)?.participants?.add(userId);
 
     // controllo sincrono, nessun await prima del lock
     if (!gameManager.isCorrectGuess(text, channelId)) return;

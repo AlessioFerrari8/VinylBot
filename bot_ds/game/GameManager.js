@@ -7,6 +7,7 @@ const { joinVoiceChannel, entersState, VoiceConnectionStatus } = require('@disco
 const { createAudioPlayer, createAudioResource, AudioPlayerStatus } = require('@discordjs/voice');
 const path = require('path');
 const { MessageFlags, PermissionFlagsBits, ChannelType } = require('discord.js');
+const database = require('../db/firestore');
 const YouTube = require('./YouTubeSearch');
 const RoundHandler = require('./RoundHandler');
 const { buildGameOverCard } = require('./statsUI');
@@ -502,6 +503,19 @@ async function nextRound(interaction) {
  * Fine partita: podio e recap di QUESTA partita. La partita si chiude prima di
  * scrivere in chat, cosi' un invio fallito non lascia il bot nel canale vocale.
  */
+/**
+ * Esito della partita contro l'AI nel record di chi ha giocato (vittorie/sconfitte per
+ * difficolta'). Solo per le partite arrivate in fondo: uno /quiz_stop non conta.
+ */
+function recordAiGame(guildId, gameState) {
+    if (!gameState.opponent) return;
+    const players = new Set([...gameState.participants, ...gameState.scores.keys()]);
+    const { humanScore: h, aiScore: ai } = gameState;
+    const outcome = h > ai ? 'wins' : h < ai ? 'losses' : 'draws';
+    database.recordVsAi([...players], guildId, gameState.opponent, outcome)
+        .catch(err => console.error('[endGame] recordVsAi failed:', err.message));
+}
+
 async function endGame(interaction, gameState) {
     const card = buildGameOverCard({
         scores: [...gameState.scores.entries()].sort((a, b) => b[1] - a[1]),
@@ -514,6 +528,7 @@ async function endGame(interaction, gameState) {
         siteUrl: SITE_URL,
     });
     stopGame(interaction.guildId);
+    recordAiGame(interaction.guildId, gameState);
     await RoundHandler.safeSend(interaction.channel, {
         components: [card],
         flags: MessageFlags.IsComponentsV2,

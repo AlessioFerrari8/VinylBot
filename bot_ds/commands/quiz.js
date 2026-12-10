@@ -196,6 +196,11 @@ const commands = [
             // streak
             const streak = await database.getStreak(userId, guildId);
             const maxStreak = await database.getMaxStreak(userId, guildId);
+            // il record contro l'AI non deve far saltare le stats se Firestore fa i capricci
+            const vsAi = await database.getVsAiRecord(userId, guildId).catch(err => {
+                console.error('[stats] vs AI record:', err.message);
+                return null;
+            });
 
             // prossima soglia di tier: la prima nella lista che è ancora sopra i punti attuali
             const tierThresholds = [5, 10, 20, 50, 100];
@@ -214,6 +219,7 @@ const commands = [
                     maxStreak,
                     nextTier,
                     pointsToNext,
+                    vsAi,
                 })],
                 flags: MessageFlags.IsComponentsV2,
             });

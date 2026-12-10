@@ -42,6 +42,12 @@ function scoreDocId(teamId, userId) {
 
 const scoresVsAiCollection = db.collection('slack_scores_vs_ai');
 const guessesCollection = db.collection('guesses');
+// record di un server/workspace contro l'AI: una partita conta una volta sola, mentre
+// nei documenti dei giocatori conta una volta per ognuno
+const vsAiRecordsCollection = db.collection('vs_ai_records');
+
+const AI_DIFFICULTIES = ['easy', 'medium', 'hard'];
+const AI_OUTCOMES = ['wins', 'losses', 'draws'];
 
 /** Id casuale per il link della card: 12 byte -> 16 caratteri, non indovinabile. */
 function newCardId() {
@@ -173,8 +179,55 @@ async function resetStreak(userId, teamId, { vsAi = false } = {}) {
     await collection.doc(scoreDocId(teamId, userId)).set({ userId, teamId, streak: 0 }, { merge: true });
 }
 
+/**
+ * Record contro l'AI letto da Firestore, sempre con tutti i campi a numero.
+ * @returns {Object|null} { easy: {wins, losses, draws}, ... } solo per le difficolta'
+ *   giocate, null se nessuna
+ */
+function normalizeRecord(record) {
+    if (!record || typeof record !== 'object') return null;
+    const out = {};
+    for (const level of AI_DIFFICULTIES) {
+        const r = record[level];
+        if (!r) continue;
+        const row = Object.fromEntries(AI_OUTCOMES.map(k => [k, Number(r[k]) || 0]));
+        if (row.wins || row.losses || row.draws) out[level] = row;
+    }
+    return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Esito di una partita contro l'AI: +1 a vittorie, sconfitte o pareggi della
+ * difficolta' per ogni giocatore e una volta sola per il workspace. Una sola scrittura.
+ * @param {string[]} userIds - chi ha giocato la partita
+ * @param {'easy'|'medium'|'hard'} difficulty
+ * @param {'wins'|'losses'|'draws'} outcome - dal punto di vista degli umani
+ */
+async function recordVsAi(userIds, teamId, difficulty, outcome) {
+    if (!userIds.length || !AI_DIFFICULTIES.includes(difficulty) || !AI_OUTCOMES.includes(outcome)) return;
+    const inc = admin.firestore.FieldValue.increment(1);
+    const record = { [difficulty]: { [outcome]: inc } };
+
+    const batch = db.batch();
+    for (const userId of userIds) {
+        batch.set(scoresVsAiCollection.doc(scoreDocId(teamId, userId)), { userId, teamId, record }, { merge: true });
+    }
+    batch.set(vsAiRecordsCollection.doc(`slack_${teamId}`),
+        { platform: 'slack', scopeId: teamId, record }, { merge: true });
+    await batch.commit();
+}
+
+/** Record contro l'AI di un giocatore, per le stats. null se non ha mai giocato contro l'AI. */
+async function getVsAiRecord(userId, teamId) {
+    const doc = await scoresVsAiCollection.doc(scoreDocId(teamId, userId)).get();
+    return doc.exists ? normalizeRecord(doc.data().record) : null;
+}
+
 module.exports = {
     addPoint,
+    recordVsAi,
+    getVsAiRecord,
+    normalizeRecord,
     getCardId,
     getScore,
     getLeaderboard,

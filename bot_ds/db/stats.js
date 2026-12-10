@@ -10,15 +10,15 @@
 
 require('./firestore'); // inizializza firebase-admin
 const admin = require('firebase-admin');
-const { getBadge } = require('./firestore');
+const { getBadge, normalizeRecord } = require('./firestore');
 
 const db = admin.firestore();
 
 // prototipo nullo + freeze: PLATFORMS['constructor'] o ['__proto__'] non esistono,
 // e nessun modulo puo' aggiungere piattaforme a runtime
 const PLATFORMS = Object.freeze(Object.assign(Object.create(null), {
-    discord: Object.freeze({ collection: 'scores', scopeField: 'guildId' }),
-    slack: Object.freeze({ collection: 'slack_scores', scopeField: 'teamId' }),
+    discord: Object.freeze({ collection: 'scores', vsAiCollection: 'scores_vs_ai', scopeField: 'guildId' }),
+    slack: Object.freeze({ collection: 'slack_scores', vsAiCollection: 'slack_scores_vs_ai', scopeField: 'teamId' }),
 }));
 const PERIOD_DAYS = { week: 7, month: 30 };
 const LIMIT = 50;
@@ -145,10 +145,24 @@ async function serverName(platform, scopeId) {
     });
 }
 
+/** Record contro l'AI di un documento punti: stesso id nella collection vs AI. */
+async function playerVsAi(vsAiCollection, docId) {
+    const doc = await db.collection(vsAiCollection).doc(docId).get();
+    return doc.exists ? normalizeRecord(doc.data().record) : null;
+}
+
+/** Record del server/workspace contro l'AI per difficolta'. null se non ci ha mai giocato. */
+async function serverVsAi(platform, scopeId) {
+    return cached(`ai:${platform}:${scopeId}`, async () => {
+        const doc = await db.collection('vs_ai_records').doc(`${platform}_${scopeId}`).get();
+        return doc.exists ? normalizeRecord(doc.data().record) : null;
+    });
+}
+
 /** Card di un giocatore dal suo id casuale. null se non esiste. */
 async function card(cardId) {
     return cached(`card:${cardId}`, async () => {
-        for (const [platform, { collection, scopeField }] of Object.entries(PLATFORMS)) {
+        for (const [platform, { collection, vsAiCollection, scopeField }] of Object.entries(PLATFORMS)) {
             const snap = await db.collection(collection).where('cardId', '==', cardId).limit(1).get();
             if (snap.empty) continue;
 
@@ -159,6 +173,7 @@ async function card(cardId) {
                 ? await db.collection(collection).where(scopeField, '==', scopeId).get()
                 : await db.collection(collection).get();
             const above = scope.docs.filter(doc => (doc.data().points || 0) > points).length;
+            const vsAi = await playerVsAi(vsAiCollection, snap.docs[0].id);
 
             return {
                 platform,
@@ -169,6 +184,7 @@ async function card(cardId) {
                 streak: d.streak || 0,
                 maxStreak: d.maxStreak || 0,
                 rank: above + 1,
+                vsAi,
                 serverPath: scopeId ? `/s/${platform}/${scopeId}` : null,
             };
         }
@@ -176,4 +192,4 @@ async function card(cardId) {
     });
 }
 
-module.exports = { PLATFORMS, leaderboard, serverName, card };
+module.exports = { PLATFORMS, leaderboard, serverName, serverVsAi, card };

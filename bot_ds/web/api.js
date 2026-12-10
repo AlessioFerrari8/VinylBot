@@ -6,7 +6,7 @@ const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const stats = require('../db/stats');
 const daily = require('../db/daily');
-const { renderCardPng } = require('./cardImage');
+const { renderCardPng, cardVersion } = require('./cardImage');
 
 const SITE_URL = process.env.SITE_URL || 'https://vinylbot.alessio.hackclub.app';
 const PUBLIC_URL = process.env.PUBLIC_URL || 'https://vinylbot-ds.alessio.hackclub.app';
@@ -50,14 +50,15 @@ function createRouter() {
         const { platform, id } = req.params;
         const period = PERIODS.includes(req.query.period) ? req.query.period : 'all';
         if (!Object.hasOwn(stats.PLATFORMS, platform) || !SCOPE_ID.test(id)) return res.status(404).json({ error: 'not found' });
-        const [name, rows, allTime] = await Promise.all([
+        const [name, rows, allTime, vsAi] = await Promise.all([
             stats.serverName(platform, id),
             stats.leaderboard(platform, period, id),
             stats.leaderboard(platform, 'all', id),
+            stats.serverVsAi(platform, id),
         ]);
         // 404 solo se il server non ha mai giocato: un periodo vuoto e' una lista vuota
-        if (!allTime.length) return res.status(404).json({ error: 'not found' });
-        res.json({ name, rows });
+        if (!allTime.length && !vsAi) return res.status(404).json({ error: 'not found' });
+        res.json({ name, rows, vsAi });
     }));
 
     router.get('/api/cards/:id', wrap(async (req, res) => {
@@ -94,7 +95,7 @@ function createRouter() {
 <meta property="og:site_name" content="VinylBot">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${desc}">
-<meta property="og:image" content="${PUBLIC_URL}/og/${id}.png?v=${card.points}">
+<meta property="og:image" content="${PUBLIC_URL}/og/${id}.png?v=${cardVersion(card)}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">

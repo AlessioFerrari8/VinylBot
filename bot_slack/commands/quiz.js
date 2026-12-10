@@ -83,6 +83,22 @@ function leaderboardLines(leaderboard) {
         .join('\n');
 }
 
+const AI_LEVELS = [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']];
+
+/**
+ * Record contro l'AI su una riga: "🤖 vs AI: Easy *3W 1L* · Hard *0W 2L 1D*".
+ * @param {Object|null} vsAi - { easy: {wins, losses, draws}, ... } (vedi firestore.normalizeRecord)
+ * @returns {string|null} null se non ha mai giocato contro l'AI
+ */
+function vsAiText(vsAi) {
+    if (!vsAi) return null;
+    const parts = AI_LEVELS.filter(([key]) => vsAi[key]).map(([key, label]) => {
+        const { wins, losses, draws } = vsAi[key];
+        return `${label} *${wins}W ${losses}L${draws ? ` ${draws}D` : ''}*`;
+    });
+    return parts.length ? `🤖 vs AI: ${parts.join(' · ')}` : null;
+}
+
 function register(app) {
     app.command('/vinylbot-quiz_start', async ({ command, ack, client, respond }) => {
         await ack();
@@ -203,6 +219,11 @@ function register(app) {
             const rank = leaderboard.findIndex(([id]) => id === userId) + 1;
             const streak = await database.getStreak(userId, teamId);
             const maxStreak = await database.getMaxStreak(userId, teamId);
+            // il record contro l'AI non deve far saltare le stats se Firestore fa i capricci
+            const vsAi = await database.getVsAiRecord(userId, teamId).catch(err => {
+                console.error('[vinylbot-stats] vs AI record:', err.message);
+                return null;
+            });
 
             const tierThresholds = [5, 10, 20, 50, 100];
             const nextTier = tierThresholds.find(t => points < t) ?? Infinity;
@@ -211,7 +232,8 @@ function register(app) {
                 : 'max tier!';
             const rankText = rank > 0 ? `#${rank} of ${leaderboard.length}` : 'unranked';
 
-            await reply(respond, `${badge.emoji} *${badge.name}* — ${points} points (${rankText})\n🔥 Streak: ${streak} (best: ${maxStreak})\n${nextTierText}`);
+            const aiText = vsAiText(vsAi);
+            await reply(respond, `${badge.emoji} *${badge.name}* — ${points} points (${rankText})\n🔥 Streak: ${streak} (best: ${maxStreak})${aiText ? `\n${aiText}` : ''}\n${nextTierText}`);
         } catch (err) {
             console.error('[vinylbot-stats]', err);
             await reply(respond, "Couldn't load your stats, try again in a moment.");
@@ -270,4 +292,4 @@ function register(app) {
     });
 }
 
-module.exports = { register, parseQuizArgs, parseDecade, USAGE };
+module.exports = { register, parseQuizArgs, parseDecade, vsAiText, USAGE };

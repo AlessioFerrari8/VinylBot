@@ -205,6 +205,7 @@ async function startGame({ client, channelId, teamId, source = {}, mode = 'song'
         names: new Map(),       // userId -> nome, per il Game Over senza menzioni
         streaks: new Map(),     // userId -> risposte giuste di fila in questa partita
         bestStreaks: new Map(),
+        participants: new Set(), // chi ha scritto almeno un messaggio durante un round
     };
 
     // prenoto il canale subito: due /quiz_start ravvicinati non devono avviare due
@@ -290,8 +291,23 @@ function gameOverText(gameState) {
     return lines.join('\n');
 }
 
+/**
+ * Esito della partita contro l'AI nel record di chi ha giocato (vittorie/sconfitte per
+ * difficolta'). Solo per le partite arrivate in fondo: uno /quiz_stop non conta.
+ */
+function recordAiGame(gameState) {
+    if (!gameState.opponent) return;
+    const players = new Set([...gameState.participants, ...gameState.scores.keys()]);
+    const { humanScore: h, aiScore: ai } = gameState;
+    const outcome = h > ai ? 'wins' : h < ai ? 'losses' : 'draws';
+    database.recordVsAi([...players], gameState.teamId, gameState.opponent, outcome)
+        .catch(err => console.error('[endGame] recordVsAi failed:', err.message));
+}
+
 async function endGame(client, channelId, gameState) {
-    if (games.get(channelId) === gameState) stopGame(channelId);
+    if (games.get(channelId) !== gameState) return; // gia' chiusa: niente doppio Game Over
+    stopGame(channelId);
+    recordAiGame(gameState);
     await say(client, channelId, gameOverText(gameState));
 }
 
