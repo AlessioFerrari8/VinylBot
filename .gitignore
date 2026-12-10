@@ -1,0 +1,29 @@
+# Documentazione interna (mappatura architetturale generata) - non va nel repo pubblico
+internal-docs/
+
+# Feedback dei reviewer Stardance + checklist di lavoro - non va nel repo pubblico
+REVIEWS.md
+
+# Lista di lavoro - non va nel repo pubblico
+DA-FARE.txt
+
+# Segreti e dati dei bot, in qualsiasi cartella
+**/.env
+**/.env.*
+!**/.env.example
+**/tokens.json
+**/scores.json
+**/cookies.txt
+**/*firebase-adminsdk*.json
+bot_ds/data/
+
+# Dipendenze e build
+**/node_modules/
+*.tar.gz
+
+# Note locali per gli assistenti
+CLAUDE.md
+**/CLAUDE.md
+content_for_claude.md
+.claude/
+**/AURA*.md
