@@ -31,7 +31,7 @@ Live health check: [vinylbot-slack.alessio.hackclub.app/health](https://vinylbot
 ## Setup
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 22+ (the Docker image uses `node:22-alpine`)
 - A Slack app with **Socket Mode** enabled:
   - Bot Token Scopes: `chat:write`, `commands`, `files:write`, `channels:history` (read guesses in public channels), `users:read` and `team:read` (names for the leaderboards), `groups:history` (only if you'll play in private channels, see note below)
   - Event Subscriptions → bot events `message.channels` (public channels) and `message.groups` (private channels) — add both unless you're sure you'll only ever play in public ones
@@ -69,14 +69,17 @@ CARD_BASE_URL=https://vinylbot-ds.alessio.hackclub.app   # card share pages are 
 AI_BASE_URL=https://ai.hackclub.com/proxy/v1              # optional: AI opponent
 AI_API_KEY=...
 AI_MODEL=openai/gpt-4o-mini
-# FIREBASE_CREDENTIALS=...    # deploy only; locally use the JSON file instead
+# FIREBASE_CREDENTIALS=...    # required in Docker (one-line JSON, see below); locally use the JSON file instead
 ```
 
 ### Docker
 
 ```bash
-docker-compose up -d --build
+echo "FIREBASE_CREDENTIALS=$(jq -c . vinylbot-55b21-firebase-adminsdk-fbsvc-3742d0f090.json)" >> .env
+docker compose up -d --build
 ```
+
+The image runs as the unprivileged `node` user and never contains secrets (`.env` and the Firebase JSON are excluded by `.dockerignore`): Firebase credentials come from `FIREBASE_CREDENTIALS` in `.env`. The port is published on `127.0.0.1` only, and a healthcheck hits `/health` every 30s.
 
 ### Deploying to the VPS (build locally, ship the image)
 

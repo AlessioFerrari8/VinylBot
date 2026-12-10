@@ -1,10 +1,24 @@
 services:
   vinylbot:
     build: .
+    # FIREBASE_CREDENTIALS va nel .env come JSON compatto su una riga (vedi README):
+    # il file delle credenziali non entra piu' nell'immagine
     env_file: .env
+    environment:
+      TOKENS_PATH: /app/data/tokens.json
+    volumes:
+      - ./data:/app/data
+      - ./cookies.txt:/app/cookies.txt:ro
+    # solo localhost: da fuori si passa dall'ingress della Nest (HTTPS), non dalla porta
     ports:
-      - "8888:8888"
+      - "127.0.0.1:8888:8888"
     dns:
       - 8.8.8.8
       - 8.8.4.4
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8888/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     restart: unless-stopped

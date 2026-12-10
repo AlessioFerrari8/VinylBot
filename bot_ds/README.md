@@ -45,7 +45,7 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 
 ### Prerequisites
 
-- Node.js 20+ (the Docker image uses `node:20-alpine`)
+- Node.js 22+ (the Docker image uses `node:22-alpine`)
 - A Discord application (Discord Developer Portal) with a bot user — Token + Client ID, invited to your server with `Send Messages`, `Read Message History`, `Connect` and `Speak` permissions:
   [invite link](https://discord.com/oauth2/authorize?client_id=1487848371137024222&scope=bot%20applications.commands&permissions=3148800) (VinylBot's own app — swap the `client_id` for yours if self-hosting a separate bot)
 - A Spotify Developer app — Client ID/Secret, plus a Redirect URI matching `SPOTIFY_REDIRECT_URI` (only needed for the personal `/auth` flow; the quiz itself only uses Client Credentials, no redirect involved)
@@ -79,7 +79,8 @@ SPOTIFY_CLIENT_SECRET=...
 SPOTIFY_REDIRECT_URI=http://localhost:8888/callback
 PORT=8888
 DEPLOY_ENV=local_or_vps         # "vps" skips YouTube (blocked from datacenters) - iTunes/Deezer preview + local files only
-# FIREBASE_CREDENTIALS=...      # deploy only; locally use the JSON file instead
+# FIREBASE_CREDENTIALS=...      # required in Docker (one-line JSON, see below); locally use the JSON file instead
+# TOKENS_PATH=/app/data/tokens.json  # where /auth tokens are stored (default; a volume in docker-compose)
 SITE_URL=https://vinylbot.alessio.hackclub.app        # CORS origin for /api and links in bot messages
 PUBLIC_URL=https://vinylbot-ds.alessio.hackclub.app   # this bot's public URL, used in /card links and OG images
 AI_BASE_URL=https://ai.hackclub.com/proxy/v1          # optional: AI opponent (any OpenAI-compatible API)
@@ -91,8 +92,11 @@ AI_MODEL=openai/gpt-4o-mini
 ### Docker
 
 ```bash
-docker-compose up -d --build
+echo "FIREBASE_CREDENTIALS=$(jq -c . vinylbot-55b21-firebase-adminsdk-fbsvc-3742d0f090.json)" >> .env
+docker compose up -d --build
 ```
+
+The image runs as the unprivileged `node` user and never contains secrets: `.env`, `cookies.txt`, `tokens.json` and the Firebase JSON are excluded by `.dockerignore`. Firebase credentials come from `FIREBASE_CREDENTIALS` in `.env`, `cookies.txt` is mounted read-only (the bot works on a private copy, since yt-dlp rewrites it) and `./data` holds `tokens.json`. The port is published on `127.0.0.1` only: the public HTTPS domain goes through the Nest ingress. A healthcheck hits `/health` every 30s.
 
 ### Deploying to the VPS (build locally, ship the image)
 
@@ -115,9 +119,11 @@ scp vinylbot.tar.gz vinylbot.env alessio@hackclub.app:~
 ssh alessio@hackclub.app '
   docker load -i ~/vinylbot.tar.gz
   docker rm -f vinylbot 2>/dev/null
-  docker run -d --name vinylbot -p 8888:8888 \
+  mkdir -p ~/vinylbot-data
+  docker run -d --name vinylbot -p 127.0.0.1:8888:8888 \
     --dns 8.8.8.8 --dns 8.8.4.4 \
     --env-file ~/vinylbot.env \
+    -v ~/vinylbot-data:/app/data \
     --restart unless-stopped \
     vinylbot:latest
 '

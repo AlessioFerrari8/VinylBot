@@ -1,6 +1,7 @@
 services:
   vinylbot-website:
     build: .
+    # solo localhost: da fuori si passa dall'ingress della Nest
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     restart: unless-stopped
