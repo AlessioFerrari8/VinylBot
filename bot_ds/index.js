@@ -86,11 +86,15 @@ client.once('clientReady', async () => {
   }).catch(err => console.error('[backfill]', err));
 });
 
-client.on('raw', (packet) => {
-  if (packet.t === 'VOICE_SERVER_UPDATE' || packet.t === 'VOICE_STATE_UPDATE') {
-    console.log('Voice packet:', packet.t, packet.d);
-  }
-});
+// debug della connessione vocale, spento di default: i pacchetti completi contengono
+// token e session id, quindi si logga solo il tipo e il server
+if (process.env.DEBUG_VOICE) {
+  client.on('raw', (packet) => {
+    if (packet.t === 'VOICE_SERVER_UPDATE' || packet.t === 'VOICE_STATE_UPDATE') {
+      console.log('[voice debug]', packet.t, packet.d?.guild_id);
+    }
+  });
+}
 
 /**
  * Gestisce le interazioni dei comandi slash
@@ -245,9 +249,6 @@ async function registerCommands() {
     ? Routes.applicationGuildCommands(process.env.DISCORD_CLIENT_ID, process.env.GUILD_ID)
     : Routes.applicationCommands(process.env.DISCORD_CLIENT_ID);
 
-  // cancella tutti i comandi esistenti
-  await rest.put(route, { body: [] });
-
   const commands = [];
   for (const file of commandFiles) {
     const commandModule = require(`./commands/${file}`);
@@ -257,6 +258,8 @@ async function registerCommands() {
     }
   }
 
+  // il PUT sostituisce l'intera lista: i comandi rimossi spariscono da soli, senza
+  // svuotarla prima (che lasciava il bot senza comandi per qualche istante)
   await rest.put(route, { body: commands });
   console.log('Commands registered');
 }
