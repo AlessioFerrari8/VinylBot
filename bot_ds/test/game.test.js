@@ -243,6 +243,21 @@ test('stop during start: /quiz_stop while the pool loads cancels the game', asyn
     GM.stopGame(guild.id);
 });
 
+test('stop during the start reply: the stopped game opens no round', async () => {
+    const { guild, ch } = setup();
+    const it = H.makeInteraction({ guild, channel: ch, options: { artist: 'Queen' } });
+    const edit = it.editReply;
+    it.editReply = async m => { await H.wait(2); return edit(m); }; // "Round 1" lento
+    const pending = cmd('quiz_start').execute(it);
+    assert.ok(await H.until(() => GM.getGameState(guild.id), 5), 'game registered');
+    await cmd('quiz_stop').execute(H.makeInteraction({ guild, channel: ch }));
+    await pending;
+    await H.wait(31);
+    assert.equal(ch.collectors.length, 0, 'no round started');
+    assert.deepEqual(ch.sent, [], 'no hints, no "Time\'s up"');
+    assert.equal(GM.isGameActive(guild.id), false);
+});
+
 test('discarded clips: audio that will never play is closed, not left to ffmpeg', async () => {
     const { guild, ch } = setup();
     const created = () => H.resources.length;

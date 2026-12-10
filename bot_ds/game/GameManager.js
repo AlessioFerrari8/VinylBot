@@ -435,7 +435,9 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
     await interaction.editReply(`${notice}${title}Round 1/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}${vsAi}`)
         .catch(err => console.error('[startGame] reply failed:', err.message));
 
-    RoundHandler.startRound(module.exports, gameState);
+    // /quiz_stop mentre partiva la risposta: niente round (hint, "Time's up", punti) per
+    // una partita gia' chiusa, come in nextRound
+    if (games.get(guild.id) === gameState) RoundHandler.startRound(module.exports, gameState);
     return true;
 }
 
