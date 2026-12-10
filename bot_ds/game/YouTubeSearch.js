@@ -230,6 +230,20 @@ async function createAudioStreamFromURL(audioUrl, durationSecs = 20) {
 
             ffmpeg.stdin.on('error', () => { });
 
+            // Dopo il resolve lo stream e' dell'AudioPlayer e settleReject non fa piu' niente.
+            // Download interrotto a meta' (CDN, timeout): pipe() non chiude stdin, ffmpeg
+            // aspetterebbe altri dati per sempre e la clip non finirebbe mai. Con end()
+            // chiude la clip con quello che ha.
+            response.once('close', () => {
+                if (!response.complete) ffmpeg.stdin.end();
+            });
+            // Stream chiuso (finito, round passato, audio scartato): ffmpeg e il download
+            // non servono piu'. Se ffmpeg sta aspettando dati non se ne accorgerebbe da solo.
+            ffmpeg.stdout.once('close', () => {
+                ffmpeg.kill('SIGKILL');
+                response.destroy();
+            });
+
             // 'readable' segnala che ci sono dati pronti SENZA consumarli (a differenza di
             // 'data', che metterebbe lo stream in flowing mode e farebbe perdere il primo
             // chunk a chi lo consuma dopo, cioè l'AudioResource di Discord).
@@ -342,8 +356,18 @@ async function createAudioStreamYtdlp(youtubeUrl) {
             if (settled) return;
             settled = true;
             clearTimeout(dataTimeout);
+            // niente processi orfani se lo stream non parte
+            ytdlp.kill('SIGKILL');
+            ffmpeg.kill('SIGKILL');
             reject(err);
         };
+
+        // Stream chiuso (finito, round passato, audio scartato): senza kill yt-dlp resta
+        // fermo a scrivere su una pipe che nessuno legge, e ffmpeg ad aspettare dati.
+        ffmpeg.stdout.once('close', () => {
+            ytdlp.kill('SIGKILL');
+            ffmpeg.kill('SIGKILL');
+        });
 
         // Gestisci errori di yt-dlp
         ytdlp.on('error', (err) => settleReject(new Error(`[yt-dlp] ${err.message}`)));
@@ -668,6 +692,7 @@ module.exports = {
     searchDeezerByIsrc,
     findPreview,
     createAudioStream,
+    createAudioStreamFromURL,
     createAudioStreamYtdlp,
     createAudioStreamInvidious,
     createAudioStreamSmart

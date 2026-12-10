@@ -134,6 +134,15 @@ function applyAudio(gameState, audio) {
     });
 }
 
+/**
+ * Clip pronta che non suonera' piu' (partita fermata o round finito mentre si
+ * caricava). Chiudere lo stream chiude anche ffmpeg e il download: lasciata li',
+ * ffmpeg resta bloccato a scrivere su una pipe piena finche' il bot non riparte.
+ */
+function discardResource(resource) {
+    resource?.playStream?.destroy();
+}
+
 /** Umani nel canale vocale in cui sta suonando il bot (i bot non contano). */
 function humansInVoice(gameState) {
     const channelId = gameState.connection?.joinConfig?.channelId ?? gameState.voiceChannel?.id;
@@ -402,6 +411,7 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
         console.error('[startGame] Failed before playback started:', err);
     }
     if (cancelled()) {
+        discardResource(audio?.resource);
         connection.destroy();
         return fail('Game stopped.');
     }
@@ -477,7 +487,10 @@ async function nextRound(interaction) {
             console.error('[nextRound] audio lookup failed:', err);
         }
         // la partita puo' essere stata fermata mentre si cercava l'audio
-        if (games.get(guildId) !== gameState) return;
+        if (games.get(guildId) !== gameState) {
+            discardResource(audio?.resource);
+            return;
+        }
         if (!audio) {
             if (gameState.fixedOrder) {
                 await endGame(interaction, gameState);
@@ -560,7 +573,10 @@ async function replay(guildId) {
     const resource = await gameState.replay();
     // mentre lo stream si apriva il round puo' essere finito: niente clip vecchia
     // sopra la canzone nuova
-    if (games.get(guildId) !== gameState || gameState.roundNumber !== round) return 'Round already over.';
+    if (games.get(guildId) !== gameState || gameState.roundNumber !== round) {
+        discardResource(resource);
+        return 'Round already over.';
+    }
     if (!resource) return 'Replay not available for this clip.';
     gameState.player.play(resource);
     return null;

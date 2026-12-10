@@ -54,6 +54,7 @@ const firestore = createFakeFirestore();
 const Status = { Signalling: 'signalling', Connecting: 'connecting', Ready: 'ready', Disconnected: 'disconnected', Destroyed: 'destroyed' };
 const connections = [];
 const players = [];
+const resources = []; // ogni clip creata, per controllare che nessuna resti aperta
 
 class FakeConnection extends EventEmitter {
     constructor(config) {
@@ -96,12 +97,17 @@ const voice = {
     createAudioPlayer() {
         const p = new EventEmitter();
         p.status = 'idle';
-        p.play = resource => { p.status = 'playing'; p.resource = resource; };
+        p.play = resource => { p.status = 'playing'; p.resource = resource; resource.played = true; };
         p.stop = () => { p.status = 'idle'; };
         players.push(p);
         return p;
     },
-    createAudioResource: (stream, opts) => ({ stream, opts }),
+    // playStream.destroy() e' come la chiusura dello stream di ffmpeg
+    createAudioResource(stream, opts) {
+        const resource = { stream, opts, played: false, playStream: { destroyed: false, destroy() { this.destroyed = true; } } };
+        resources.push(resource);
+        return resource;
+    },
 };
 
 // ---- audio, Spotify e AI finti
@@ -269,7 +275,8 @@ function makeInteraction({ guild, channel, userId = 'alice', options = {} }) {
 const app = rel => require(path.join(APP, rel));
 
 module.exports = {
-    APP, SPEED, clock, wait, until, log, firestore, voice, Status, connections, players, audio, spotify, ai, pool, tr,
+    APP, SPEED, clock, wait, until, log, firestore, voice, Status, connections, players, resources, audio, spotify, ai,
+    pool, tr,
     webApi, useRealSpotify: () => { useRealSpotify = true; },
     makeTextChannel, makeGuild, makeInteraction, app, VOICE_OK, ALL,
 };

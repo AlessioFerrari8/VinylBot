@@ -168,6 +168,50 @@ test('stop during start: /quiz_stop while the pool loads cancels the game', asyn
     GM.stopGame(guild.id);
 });
 
+test('discarded clips: audio that will never play is closed, not left to ffmpeg', async () => {
+    const { guild, ch } = setup();
+    const created = () => H.resources.length;
+    const stop = () => cmd('quiz_stop').execute(H.makeInteraction({ guild, channel: ch }));
+    const closedUnplayed = from => {
+        const fresh = H.resources.slice(from);
+        assert.equal(fresh.length, 1, 'one clip loaded');
+        assert.equal(fresh[0].played, false);
+        assert.equal(fresh[0].playStream.destroyed, true, 'clip closed');
+    };
+
+    // /quiz_stop mentre si carica la clip del round 1
+    H.audio.delay = 3;
+    let from = created();
+    const pending = start(guild, ch);
+    await H.wait(1);
+    await stop();
+    assert.match((await pending).replies.at(-1), /Game stopped/);
+    closedUnplayed(from);
+
+    // /quiz_stop mentre si carica la clip del round 2
+    H.audio.delay = 0;
+    await start(guild, ch);
+    H.audio.delay = 3;
+    from = created();
+    const skip = cmd('quiz_skip').execute(H.makeInteraction({ guild, channel: ch }));
+    await H.wait(1);
+    await stop();
+    await skip;
+    await H.wait(3);
+    closedUnplayed(from);
+
+    // replay che arriva quando la partita e' gia' finita
+    H.audio.delay = 0;
+    await start(guild, ch);
+    H.audio.delay = 3;
+    from = created();
+    const replay = GM.replay(guild.id);
+    await H.wait(1);
+    await stop();
+    assert.equal(await replay, 'Round already over.');
+    closedUnplayed(from);
+});
+
 test('hints: three hints at 16, 22 and 26 s, none gives the whole answer', async () => {
     const { guild, ch } = setup();
     await start(guild, ch);
