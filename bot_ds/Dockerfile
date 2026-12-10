@@ -23,8 +23,8 @@ RUN apk add --no-cache ffmpeg opus python3 \
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# niente root a runtime: /app/data e' il volume con tokens.json
-RUN mkdir -p /app/data && chown -R node:node /app
+# niente root a runtime
+RUN chown -R node:node /app
 USER node
 
 EXPOSE 8888

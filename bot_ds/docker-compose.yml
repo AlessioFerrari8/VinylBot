@@ -4,10 +4,9 @@ services:
     # FIREBASE_CREDENTIALS va nel .env come JSON compatto su una riga (vedi README):
     # il file delle credenziali non entra piu' nell'immagine
     env_file: .env
-    environment:
-      TOKENS_PATH: /app/data/tokens.json
+    # i token di /auth stanno su Firestore (spotify_tokens): il container non tiene
+    # dati su disco, l'unico file montato e' cookies.txt per yt-dlp
     volumes:
-      - ./data:/app/data
       - ./cookies.txt:/app/cookies.txt:ro
     # L'ingress della Nest arriva da 10.60.1.2 sull'interfaccia della VM, non da
     # localhost: con "127.0.0.1:" Docker non inoltra quel traffico e il dominio da' 502.

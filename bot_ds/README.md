@@ -12,7 +12,7 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 - Type the answer in the text channel where the game started: rounds, hints and the recap all stay there. First correct guess wins the point (and streak), then the next round starts. Hints arrive at 16, 22 and 26 seconds of a 30-second round. 10 rounds per game, then the game recap: this game's podium (points and best streak) and the songs played, with Spotify links.
 - No Spotify login needed to play: the quiz only uses Spotify's app-level search.
 - Before joining, the bot checks that it can connect and speak in your voice channel and that the channel isn't full; if not, it tells you why (only you see it). A game stops by itself if the bot loses the voice connection for more than 5 seconds, or if nobody is left in the voice channel for a minute.
-- Separately, `/auth` links your own Spotify account so you can control your personal playback from Discord (`/play`, `/pause`, `/resume`, `/skip`, `/previous`, `/volume`, `/nowplaying`) — unrelated to the quiz game, no auth needed just to play.
+- Separately, `/auth` links your own Spotify account so you can control your personal playback from Discord (`/play`, `/pause`, `/resume`, `/skip`, `/previous`, `/volume`, `/nowplaying`) — unrelated to the quiz game, no auth needed just to play. The tokens are stored in Firestore (`spotify_tokens`, one document per Discord user) and refreshed by the bot; `/logout` deletes them.
 
 ## Commands
 
@@ -87,7 +87,6 @@ SPOTIFY_REDIRECT_URI=http://localhost:8888/callback
 PORT=8888
 DEPLOY_ENV=local_or_vps         # "vps" skips YouTube (blocked from datacenters) - iTunes/Deezer preview + local files only
 # FIREBASE_CREDENTIALS=...      # required in Docker (one-line JSON, see below); locally use the JSON file instead
-# TOKENS_PATH=/app/data/tokens.json  # where /auth tokens are stored (default; a volume in docker-compose)
 SITE_URL=https://vinylbot.alessio.hackclub.app        # CORS origin for /api and links in bot messages
 PUBLIC_URL=https://vinylbot-ds.alessio.hackclub.app   # this bot's public URL, used in /card links and OG images
 AI_BASE_URL=https://ai.hackclub.com/proxy/v1          # optional: AI opponent (any OpenAI-compatible API)
@@ -103,7 +102,7 @@ echo "FIREBASE_CREDENTIALS=$(jq -c . vinylbot-55b21-firebase-adminsdk-fbsvc-3742
 docker compose up -d --build
 ```
 
-The image runs as the unprivileged `node` user and never contains secrets: `.env`, `cookies.txt`, `tokens.json` and the Firebase JSON are excluded by `.dockerignore`. Firebase credentials come from `FIREBASE_CREDENTIALS` in `.env`, `cookies.txt` is mounted read-only (the bot works on a private copy, since yt-dlp rewrites it) and `./data` holds `tokens.json`. The port is published on every IPv4 interface (`0.0.0.0:8888`): on the Nest the HTTPS ingress reaches the VM from another address, not through localhost, so a `127.0.0.1` binding would leave the domain answering 502. Who can connect is up to the firewall (see below). A healthcheck hits `/health` every 30s.
+The image runs as the unprivileged `node` user and never contains secrets: `.env`, `cookies.txt` and the Firebase JSON are excluded by `.dockerignore`. Firebase credentials come from `FIREBASE_CREDENTIALS` in `.env` and `cookies.txt` is mounted read-only (the bot works on a private copy, since yt-dlp rewrites it). Nothing else is kept on disk: the Spotify tokens of `/auth` are in Firestore, like the scores. The port is published on every IPv4 interface (`0.0.0.0:8888`): on the Nest the HTTPS ingress reaches the VM from another address, not through localhost, so a `127.0.0.1` binding would leave the domain answering 502. Who can connect is up to the firewall (see below). A healthcheck hits `/health` every 30s.
 
 ### Deploying on the Nest
 

@@ -15,7 +15,6 @@ DA-FARE.txt
 **/scores.json
 **/cookies.txt
 **/*firebase-adminsdk*.json
-bot_ds/data/
 
 # Dipendenze e build
 **/node_modules/

@@ -12,7 +12,6 @@ scores.json
 cookies.txt
 *firebase-adminsdk*.json
 vinylbot-*.json
-data/
 
 # roba locale
 .git

@@ -121,7 +121,7 @@ function consumeAuthState(state) {
  * Scambia il codice OAuth2 con i token di accesso e rinfresco.
  * 
  * Viene chiamato quando Spotify redirige l'utente indietro con il codice.
- * I token ottenuti vengono salvati nel tokenStore per usi futuri.
+ * I token ottenuti vengono salvati su Firestore (collection spotify_tokens).
  * 
  * @param {string} userId - L'ID dell'utente Discord
  * @param {string} code - Il codice di autorizzazione fornito da Spotify
