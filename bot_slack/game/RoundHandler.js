@@ -135,16 +135,23 @@ function startRound({ client, channelId, gameManager, gameState }) {
 async function onAiGuess({ client, channelId, gameManager, gameState, round, question, guess }) {
     if (!guess || round.roundEnded) return;
     // testo generato: "<!channel>" pingerebbe tutto il canale
+    // se la risposta non arriva in chat l'AI non gioca questo hint (l'errore va al .catch)
     await client.chat.postMessage({ channel: channelId, text: `🤖 ${gameManager.escapeSlackText(guess)}` });
     if (!isCorrectAnswer(guess, question) || !claimRound(channelId, round)) return;
 
-    gameState.aiScore += 1;
-    settleRound(gameState, null);
-    await client.chat.postMessage({
-        channel: channelId,
-        text: `🤖 The AI got it — ${reveal(question)}`,
-    });
-    await gameManager.nextRound({ client, channelId });
+    // Round chiuso e timer fermati: da qui si deve arrivare a nextRound anche se Slack
+    // non risponde. Prima un postMessage fallito lasciava la partita ferma per sempre.
+    try {
+        gameState.aiScore += 1;
+        settleRound(gameState, null);
+        await client.chat.postMessage({
+            channel: channelId,
+            text: `🤖 The AI got it — ${reveal(question)}`,
+        }).catch(err => console.error('[RoundHandler] postMessage failed:', err.data?.error || err.message));
+    } finally {
+        await gameManager.nextRound({ client, channelId })
+            .catch(err => console.error('[RoundHandler] nextRound failed:', err));
+    }
 }
 
 /**

@@ -177,6 +177,17 @@ test('sendfail: failed chat messages do not block the game', async () => {
     GM.stopGame(ch);
 });
 
+test('AI wins while Slack refuses the message: the game still moves on', async () => {
+    const client = H.makeClient();
+    const ch = newChannel();
+    await startGame(client, ch, { opponent: 'hard' });
+    H.ai.answer = q => q.answer;
+    client.fail.post = m => (m.text.includes('The AI got it') ? 'ratelimited' : null);
+    assert.ok(await H.until(() => GM.getGameState(ch)?.roundNumber === 2, 25), 'round 2 started');
+    assert.equal(GM.getGameState(ch).aiScore, 1);
+    GM.stopGame(ch);
+});
+
 test('streak: timeouts reset streaks, Game Over shows names without mentions', async () => {
     const client = H.makeClient();
     const ch = newChannel();
