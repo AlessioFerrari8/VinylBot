@@ -94,6 +94,7 @@ async function getScore(userId, teamId) {
 
 /**
  * Recupera la leaderboard di un singolo workspace, ordinata per punti
+ * @returns {Promise<Array<[string, number, string|null]>>} [userId, punti, nome salvato]
  */
 async function getLeaderboard(teamId) {
     const snapshot = await scoresCollection
@@ -102,22 +103,27 @@ async function getLeaderboard(teamId) {
         .get();
     const leaderboard = [];
     snapshot.forEach(doc => {
-        leaderboard.push([doc.data().userId, doc.data().points || 0]);
+        const data = doc.data();
+        leaderboard.push([data.userId, data.points || 0, data.name ?? null]);
     });
     return leaderboard;
 }
 
 /**
  * Recupera la leaderboard globale: somma i punti per utente su tutti i workspace
+ * @returns {Promise<Array<[string, number, string|null]>>} come getLeaderboard
  */
 async function getGlobalLeaderboard() {
     const snapshot = await scoresCollection.get();
     const totals = new Map();
     snapshot.forEach(doc => {
-        const { userId, points } = doc.data();
-        totals.set(userId, (totals.get(userId) || 0) + (points || 0));
+        const { userId, points, name } = doc.data();
+        const entry = totals.get(userId) ?? [userId, 0, null];
+        entry[1] += points || 0;
+        entry[2] = entry[2] ?? name ?? null;
+        totals.set(userId, entry);
     });
-    return [...totals.entries()].sort((a, b) => b[1] - a[1]);
+    return [...totals.values()].sort((a, b) => b[1] - a[1]);
 }
 
 /**
