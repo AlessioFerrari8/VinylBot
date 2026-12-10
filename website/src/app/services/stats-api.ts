@@ -1,8 +1,9 @@
 import { Service } from '@angular/core';
+import { environment } from '../../environments/environment';
 
-// stesso dominio che la pagina /status usa per l'health check del bot Discord:
-// le API read-only del sito vivono su bot_ds (vedi bot_ds/web/api.js)
-const API_BASE = 'https://vinylbot-ds.alessio.hackclub.app';
+// le API read-only del sito vivono su bot_ds (vedi bot_ds/web/api.js): in produzione
+// il dominio di bot_ds, con ng serve un percorso relativo che passa dal proxy
+const API_BASE = environment.apiBase;
 
 export type Platform = 'discord' | 'slack';
 export type Period = 'all' | 'month' | 'week';
