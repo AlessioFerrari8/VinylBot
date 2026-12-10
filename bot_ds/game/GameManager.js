@@ -376,6 +376,7 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
         connection,
         guild,
         voiceChannel: channel,
+        textChannel: interaction.channel, // round, hint e recap restano qui
         player: null,
         currentSong: null,
         tracks,
@@ -425,8 +426,8 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
     connection.subscribe(gameState.player);
     applyAudio(gameState, audio);
     games.set(guild.id, gameState);
-    startWatchdog(guild.id, gameState, interaction.channel);
-    watchConnection(guild.id, gameState, interaction.channel);
+    startWatchdog(guild.id, gameState, gameState.textChannel);
+    watchConnection(guild.id, gameState, gameState.textChannel);
 
     const title = daily ? "📅 **Today's challenge** — " : '';
     const vsAi = opponent ? ` — vs 🤖 AI (${opponent})` : '';
@@ -434,7 +435,7 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
     await interaction.editReply(`${notice}${title}Round 1/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}${vsAi}`)
         .catch(err => console.error('[startGame] reply failed:', err.message));
 
-    RoundHandler.startRound(interaction, module.exports, gameState);
+    RoundHandler.startRound(module.exports, gameState);
     return true;
 }
 
@@ -464,16 +465,18 @@ function stopGame(guildId) {
  * passa comunque da qui, che chiude il round corrente prima di aprirne un altro.
  * Un solo avanzamento alla volta (gameState.advancing): una risposta giusta e uno
  * /quiz_skip quasi insieme altrimenti aprivano due round e lasciavano un player orfano.
+ * I messaggi vanno nel canale della partita, mai in quello dell'ultimo comando.
+ * @param {string} guildId
  */
-async function nextRound(interaction) {
-    const guildId = interaction.guildId;
+async function nextRound(guildId) {
     const gameState = getGameState(guildId);
     if (!gameState || gameState.advancing) return;
     gameState.advancing = true;
+    const channel = gameState.textChannel;
 
     try {
         if (gameState.roundNumber >= gameState.maxRounds) {
-            await endGame(interaction, gameState);
+            await endGame(guildId, gameState);
             return;
         }
 
@@ -493,11 +496,11 @@ async function nextRound(interaction) {
         }
         if (!audio) {
             if (gameState.fixedOrder) {
-                await endGame(interaction, gameState);
+                await endGame(guildId, gameState);
                 return;
             }
             stopGame(guildId);
-            await RoundHandler.safeSend(interaction.channel, "Couldn't find any playable song right now — ending the game.");
+            await RoundHandler.safeSend(channel, "Couldn't find any playable song right now — ending the game.");
             return;
         }
 
@@ -512,9 +515,9 @@ async function nextRound(interaction) {
         gameState.player = player;
         applyAudio(gameState, audio);
 
-        await RoundHandler.safeSend(interaction.channel, `Round ${gameState.roundNumber}/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}`);
+        await RoundHandler.safeSend(channel, `Round ${gameState.roundNumber}/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}`);
         if (games.get(guildId) !== gameState) return;
-        RoundHandler.startRound(interaction, module.exports, gameState);
+        RoundHandler.startRound(module.exports, gameState);
     } finally {
         gameState.advancing = false;
     }
@@ -537,7 +540,7 @@ function recordAiGame(guildId, gameState) {
         .catch(err => console.error('[endGame] recordVsAi failed:', err.message));
 }
 
-async function endGame(interaction, gameState) {
+async function endGame(guildId, gameState) {
     const card = buildGameOverCard({
         scores: [...gameState.scores.entries()].sort((a, b) => b[1] - a[1]),
         bestStreaks: gameState.bestStreaks,
@@ -548,9 +551,9 @@ async function endGame(interaction, gameState) {
         daily: Boolean(gameState.daily),
         siteUrl: SITE_URL,
     });
-    stopGame(interaction.guildId);
-    recordAiGame(interaction.guildId, gameState);
-    await RoundHandler.safeSend(interaction.channel, {
+    stopGame(guildId);
+    recordAiGame(guildId, gameState);
+    await RoundHandler.safeSend(gameState.textChannel, {
         components: [card],
         flags: MessageFlags.IsComponentsV2,
         allowedMentions: { parse: [] },   // podio: niente ping a tutti i giocatori

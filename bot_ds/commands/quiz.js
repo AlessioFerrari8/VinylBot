@@ -100,9 +100,19 @@ const commands = [
         
         async execute(interaction) {
             try {
+                const gameState = GameManager.getGameState(interaction.guildId);
+                // i round restano nel canale di /quiz_start: uno skip da un altro canale
+                // spostava li' la partita e le risposte nel canale giusto non contavano
+                const gameChannel = gameState?.textChannel;
+                if (gameChannel && interaction.channelId !== gameChannel.id) {
+                    return interaction.reply({
+                        content: `The game is in <#${gameChannel.id}>: use \`/quiz_skip\` there.`,
+                        flags: MessageFlags.Ephemeral,
+                    });
+                }
                 // un avanzamento e' gia' in corso (risposta giusta o altro skip): un
                 // secondo nextRound salterebbe un round in piu'
-                if (GameManager.getGameState(interaction.guildId)?.advancing) {
+                if (gameState?.advancing) {
                     return interaction.reply({ content: 'Already skipping', flags: MessageFlags.Ephemeral });
                 }
                 await interaction.deferReply();
@@ -112,7 +122,7 @@ const commands = [
                         : 'No game running here.');
                 }
                 await interaction.editReply('⏭️ Skipped.');
-                await GameManager.nextRound(interaction);
+                await GameManager.nextRound(interaction.guildId);
             } catch (error) {
                 console.error('[quiz_skip]', error);
                 interaction.editReply('Error skipping round.');

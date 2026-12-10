@@ -9,7 +9,7 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 ## How it works
 
 - `/quiz_start` builds a pool of songs (one artist, or a genre and/or decade), joins your voice channel and plays a ~20s preview of that exact song. Two games in a row on the same server don't repeat songs.
-- Type the answer in chat. First correct guess wins the point (and streak), then the next round starts. Hints arrive at 16, 22 and 26 seconds of a 30-second round. 10 rounds per game, then the game recap: this game's podium (points and best streak) and the songs played, with Spotify links.
+- Type the answer in the text channel where the game started: rounds, hints and the recap all stay there. First correct guess wins the point (and streak), then the next round starts. Hints arrive at 16, 22 and 26 seconds of a 30-second round. 10 rounds per game, then the game recap: this game's podium (points and best streak) and the songs played, with Spotify links.
 - No Spotify login needed to play: the quiz only uses Spotify's app-level search.
 - Before joining, the bot checks that it can connect and speak in your voice channel and that the channel isn't full; if not, it tells you why (only you see it). A game stops by itself if the bot loses the voice connection for more than 5 seconds, or if nobody is left in the voice channel for a minute.
 - Separately, `/auth` links your own Spotify account so you can control your personal playback from Discord (`/play`, `/pause`, `/resume`, `/skip`, `/previous`, `/volume`, `/nowplaying`) — unrelated to the quiz game, no auth needed just to play.
@@ -23,7 +23,7 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 | `/quiz_start [artist] [genre] [decade] [mode] [opponent]` | Start a game. Source: one artist, or a genre and/or decade. `mode`: song title (default), artist or release year. `opponent`: play against an AI that only sees the hints |
 | `/daily` | Today's challenge: the same 5 songs on every server, once a day |
 | `/replay` | Play the current clip again (once per round) |
-| `/quiz_skip` | Skip to the next round |
+| `/quiz_skip` | Skip to the next round (from the game's text channel) |
 | `/quiz_stop` | Stop the current game |
 | `/leaderboard [global] [web]` | Server leaderboard (`global` aggregates across servers, `web` links the page on the site) |
 | `/card` | Link to your player card (it unfurls as an image when pasted) |

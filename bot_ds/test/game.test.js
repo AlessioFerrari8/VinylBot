@@ -101,6 +101,28 @@ test('skiprace: a right answer and /quiz_skip together advance one round', async
     GM.stopGame(guild.id);
 });
 
+test('channel: the game stays where it started, /quiz_skip from another channel is refused', async () => {
+    const { guild, ch } = setup();
+    await start(guild, ch);
+    GM.getGameState(guild.id).maxRounds = 2;
+    const other = H.makeTextChannel('text2');
+    const elsewhere = H.makeInteraction({ guild, channel: other, userId: 'bob' });
+    await cmd('quiz_skip').execute(elsewhere);
+    assert.match(elsewhere.ephemeral[0] ?? '', /The game is in <#text1>/);
+    assert.deepEqual(elsewhere.replies, []);
+    assert.equal(GM.getGameState(guild.id).roundNumber, 1, 'not skipped');
+
+    // skip dal canale della partita, poi una risposta giusta: round 2 e recap restano li'
+    await cmd('quiz_skip').execute(H.makeInteraction({ guild, channel: ch, userId: 'bob' }));
+    assert.ok(await H.until(() => GM.getGameState(guild.id)?.roundNumber === 2, 10), 'round 2');
+    ch.say('alice', GM.getGameState(guild.id).currentSong.answer);
+    assert.ok(await H.until(() => !GM.isGameActive(guild.id), 10), 'game over');
+    assert.equal(roundMsgs(ch).length, 1);
+    assert.ok(ch.sent.some(m => m.includes('Game Over')), 'recap in the game channel');
+    assert.deepEqual(other.sent, []);
+    assert.equal(other.collectors.length, 0);
+});
+
 test('dbfail: Firestore errors do not block the game', async () => {
     const { guild, ch } = setup();
     await start(guild, ch);

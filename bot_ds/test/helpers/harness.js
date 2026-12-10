@@ -176,8 +176,8 @@ Module._load = function (request, parent, isMain) {
 const ALL = PermissionsBitField.All;
 const VOICE_OK = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect, PermissionFlagsBits.Speak];
 
-function makeTextChannel() {
-    const ch = { id: 'text1', sent: [], collectors: [], failSend: false };
+function makeTextChannel(id = 'text1') {
+    const ch = { id, sent: [], collectors: [], failSend: false };
     const textOf = m => {
         if (typeof m === 'string') return m;
         if (m.content) return m.content;
@@ -251,7 +251,7 @@ function makeGuild(id, { perms = VOICE_OK, userLimit = 0, stage = false } = {}) 
 
 function makeInteraction({ guild, channel, userId = 'alice', options = {} }) {
     const it = {
-        guildId: guild?.id ?? null, guild, channel,
+        guildId: guild?.id ?? null, guild, channel, channelId: channel?.id ?? null,
         user: { id: userId, displayAvatarURL: () => 'https://cdn.example/avatar.png' },
         client: { guilds: { cache: new Map(guild ? [[guild.id, guild]] : []) }, user: { id: 'bot' } },
         replies: [], deferred: false, replied: false, ephemeral: [],

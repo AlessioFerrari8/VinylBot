@@ -66,21 +66,24 @@ function settleRound(guildId, gameState, winnerId) {
 }
 
 /** Passa al round dopo; chiamata nei finally, quindi non deve mai lanciare. */
-function advance(interaction, gameManager) {
-    return gameManager.nextRound(interaction)
+function advance(guildId, gameManager) {
+    return gameManager.nextRound(guildId)
         .catch(err => console.error('[RoundHandler] nextRound failed:', err));
 }
 
 /**
  * Avvia un nuovo round: 30 secondi per rispondere in chat, con hint progressivi.
- * @param {Object} interaction - Oggetto interaction di Discord
  * @param {Object} gameManager - per controllare le risposte e passare al round dopo
+ * @param {Object} gameState - con textChannel, il canale in cui e' partita la partita
  */
-function startRound(interaction, gameManager, gameState) {
-    const guildId = interaction.guildId;
+function startRound(gameManager, gameState) {
+    const guildId = gameState.guild.id;
+    // il canale della partita, non quello dell'ultimo comando: uno /quiz_skip da un
+    // altro canale spostava li' i round dopo, e le risposte nel canale giusto non contavano
+    const channel = gameState.textChannel;
     stopRound(guildId);
 
-    const collector = interaction.channel.createMessageCollector({ time: ROUND_MS });
+    const collector = channel.createMessageCollector({ time: ROUND_MS });
     const round = { collector, roundEnded: false, hintTimeouts: [] };
     activeRounds.set(guildId, round);
 
@@ -91,12 +94,12 @@ function startRound(interaction, gameManager, gameState) {
     hints.forEach((hint, index) => {
         round.hintTimeouts.push(setTimeout(() => {
             if (round.roundEnded) return;
-            interaction.channel.send(`💡 **Hint ${index + 1}/${hints.length}:** ${hint}`)
+            channel.send(`💡 **Hint ${index + 1}/${hints.length}:** ${hint}`)
                 .catch(err => console.error('[RoundHandler] hint send failed:', err.message));
 
             if (gameState.opponent) {
                 AiOpponent.play({ gameState, question, hint, hintIndex: index })
-                    .then(guess => onAiGuess(interaction, gameManager, gameState, round, question, guess))
+                    .then(guess => onAiGuess(gameManager, gameState, round, question, guess))
                     .catch(err => console.warn('[AI] guess failed:', err.message));
             }
         }, HINT_SCHEDULE_MS[index]));
@@ -126,14 +129,14 @@ function startRound(interaction, gameManager, gameState) {
                     .catch(err => console.error('[RoundHandler] addDailyPoint failed:', err.message));
             }
 
-            await safeSend(interaction.channel, {
+            await safeSend(channel, {
                 content: `The ${revealLabel(question)} was guessed by <@${userId}> — ${reveal(question)}`,
                 allowedMentions: { users: [userId] },
             });
         } catch (err) {
             console.error('[RoundHandler] correct-answer flow failed:', err);
         } finally {
-            await advance(interaction, gameManager);
+            await advance(guildId, gameManager);
         }
     });
 
@@ -147,19 +150,19 @@ function startRound(interaction, gameManager, gameState) {
         try {
             round.roundEnded = true;
             settleRound(guildId, gameState, null);
-            await safeSend(interaction.channel, `Time's up! The ${revealLabel(question)} was ${reveal(question)}`);
+            await safeSend(channel, `Time's up! The ${revealLabel(question)} was ${reveal(question)}`);
         } catch (err) {
             console.error('[RoundHandler] end-of-round flow failed:', err);
         } finally {
-            await advance(interaction, gameManager);
+            await advance(guildId, gameManager);
         }
     });
 }
 
 /** L'AI ha una risposta pronta: la scrive in chat e, se e' giusta e arriva prima, vince. */
-async function onAiGuess(interaction, gameManager, gameState, round, question, guess) {
+async function onAiGuess(gameManager, gameState, round, question, guess) {
     if (!guess || round.roundEnded) return;
-    await safeSend(interaction.channel, {
+    await safeSend(gameState.textChannel, {
         content: `🤖 ${guess}`,
         allowedMentions: { parse: [] }, // testo generato: niente @everyone o ping
     });
@@ -168,10 +171,10 @@ async function onAiGuess(interaction, gameManager, gameState, round, question, g
 
     try {
         gameState.aiScore += 1;
-        settleRound(interaction.guildId, gameState, 'ai');
-        await safeSend(interaction.channel, `🤖 The AI got it — ${reveal(question)}`);
+        settleRound(gameState.guild.id, gameState, 'ai');
+        await safeSend(gameState.textChannel, `🤖 The AI got it — ${reveal(question)}`);
     } finally {
-        await advance(interaction, gameManager);
+        await advance(gameState.guild.id, gameManager);
     }
 }
 
