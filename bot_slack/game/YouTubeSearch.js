@@ -176,7 +176,7 @@ async function searchSong(query) {
     }
 }
 
-// metodo 1 per vps -> itunes
+// metodo 2 (locale e vps) -> ricerca su iTunes
 async function searchItunesTracks(query) {
     try {
         const data = await fetchJson(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=${PREVIEW_SEARCH_LIMIT}`);
@@ -192,7 +192,7 @@ async function searchItunesTracks(query) {
     }
 }
 
-// metodo 2 per vps -> deezer
+// metodo 3 (locale e vps) -> ricerca su Deezer
 async function searchDeezerTracks(query) {
     try {
         const data = await fetchJson(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=${PREVIEW_SEARCH_LIMIT}`);
@@ -209,9 +209,9 @@ async function searchDeezerTracks(query) {
     }
 }
 
-// metodo 3 -> preview_url di spotify
-// (tolto: con le credenziali client preview_url e' sempre null, e chiedeva un token
-// nuovo a ogni round. Al suo posto il brano Deezer esatto per ISRC.)
+// metodo 1 (locale e vps) -> Deezer per ISRC, il brano esatto di Spotify
+// (prima era la preview_url di Spotify, tolta: con le credenziali client e' sempre
+// null, e chiedeva un token nuovo a ogni round.)
 async function searchDeezerByIsrc(isrc) {
     try {
         const track = await fetchJson(`https://api.deezer.com/track/isrc:${encodeURIComponent(isrc)}`);

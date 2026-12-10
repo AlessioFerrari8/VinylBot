@@ -9,8 +9,9 @@ Live health check: [vinylbot-slack.alessio.hackclub.app/health](https://vinylbot
 ## How it works
 
 - `/vinylbot-quiz_start <artist>` builds a pool of songs, uploads a 15s mp3 clip to the channel and starts a 30s guessing round. Hints arrive at 16, 22 and 26 seconds. Two games in a row in the same channel don't repeat songs.
-- Anyone types the answer in chat. First correct guess wins the point (and streak), then the next round starts. 10 rounds per game, then the final leaderboard.
-- Options go after the artist as `key:value`: `genre:"indie rock"`, `decade:1990`, `mode:song|artist|year`, `opponent:easy|medium|hard`. Example: `/vinylbot-quiz_start genre:pop decade:2000 mode:artist`.
+- Anyone types the answer in chat. First correct guess wins the point (and streak), then the next round starts. 10 rounds per game, then the Game Over recap: this game's points and best streaks, plus a link to the workspace leaderboard on the website. Hints are shown in monospace so the blanks line up.
+- Options go after the artist as `key:value`: `genre:"indie rock"`, `decade:1990` (or `90s`), `mode:song|artist|year`, `opponent:easy|medium|hard`. Example: `/vinylbot-quiz_start genre:r&b decade:90s mode:artist`. An option with an unknown value shows the usage instead of being silently ignored.
+- The bot must be a member of the channel to upload the clip: if it isn't, the game stops right away and you get `Invite me first: /invite @VinylBot` (only you see it).
 - No personal Spotify login needed: artist/track search only uses Spotify's app-level API (Client Credentials), no per-user OAuth.
 
 ## Commands
@@ -20,9 +21,9 @@ Live health check: [vinylbot-slack.alessio.hackclub.app/health](https://vinylbot
 | `/vinylbot-quiz_start [artist] [options]` | Start a game (options above) |
 | `/vinylbot-daily` | Today's challenge: the same 5 songs everywhere, once a day per workspace |
 | `/vinylbot-card` | Link to your player card on the website |
-| `/vinylbot-quiz_skip` | Skip to the next round |
+| `/vinylbot-quiz_skip` | Skip to the next round (reveals the song) |
 | `/vinylbot-quiz_stop` | Stop the current game |
-| `/vinylbot-leaderboard [global]` | Workspace leaderboard (add `global` to aggregate across workspaces) |
+| `/vinylbot-leaderboard [global\|web]` | Workspace top 10 (`global` aggregates across workspaces, `web` gives the link to the full leaderboard on the website). Uses names, no @-mentions |
 | `/vinylbot-stats` | Your points, badge, rank and streak |
 | `/vinylbot-streak` | Your current and best streak |
 | `/vinylbot-ping` | Check if the bot is alive |
@@ -32,7 +33,7 @@ Live health check: [vinylbot-slack.alessio.hackclub.app/health](https://vinylbot
 ### Prerequisites
 - Node.js 18+
 - A Slack app with **Socket Mode** enabled:
-  - Bot Token Scopes: `chat:write`, `commands`, `files:write`, `users:read` and `team:read` (names for the website leaderboard), `groups:history` (only if you'll play in private channels, see note below)
+  - Bot Token Scopes: `chat:write`, `commands`, `files:write`, `channels:history` (read guesses in public channels), `users:read` and `team:read` (names for the leaderboards), `groups:history` (only if you'll play in private channels, see note below)
   - Event Subscriptions → bot events `message.channels` (public channels) and `message.groups` (private channels) — add both unless you're sure you'll only ever play in public ones
   - Slash Commands: the 9 listed above, created under "Slash Commands"
   - App-Level Token with scope `connections:write`
@@ -116,7 +117,7 @@ Check it's actually up: `ssh alessio@hackclub.app "docker logs vinylbot-slack --
 
 ### Where the audio clip comes from — `DEPLOY_ENV=local` vs `vps`
 
-For each round the bot needs a ~15s mp3 of the chosen song, and tries these sources in order:
+For each round the bot needs a ~15s mp3 of the chosen song. In short: iTunes/Deezer previews → YouTube (local only) → `music/`. In detail, it tries these sources in order:
 
 1. **Deezer by ISRC** — the exact recording Spotify picked, looked up by its ISRC code. Works from anywhere, including a datacenter.
 2. **iTunes** and **Deezer** search previews — searched by title and artist; a result is used only if it really is that song (same main artist, title starting with the clean title, no karaoke/instrumental/tribute/cover, no live or other-language version unless the Spotify track is one). If nothing matches, the bot moves on to the next song of the pool instead of playing a different one.
