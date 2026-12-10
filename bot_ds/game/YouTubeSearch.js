@@ -7,6 +7,11 @@ const https = require('https');
 const { PassThrough } = require('stream');
 const SpotifyWebApi = require('spotify-web-api-node');
 
+// Ogni chiamata HTTP ha un tetto: un servizio che non risponde non deve tenere fermo
+// il round (il passaggio al round dopo aspetta l'audio).
+const FETCH_TIMEOUT_MS = 4000;
+const DOWNLOAD_TIMEOUT_MS = 5000;
+
 
 
 
@@ -43,7 +48,8 @@ async function searchSpotifyTrack(query) {
                     `${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`
                 ).toString('base64')
             },
-            body: 'grant_type=client_credentials'
+            body: 'grant_type=client_credentials',
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         });
 
         if (!tokenResponse.ok) {
@@ -59,7 +65,8 @@ async function searchSpotifyTrack(query) {
             {
                 headers: {
                     'Authorization': `Bearer ${accessToken}`
-                }
+                },
+                signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
             }
         );
 
@@ -101,7 +108,9 @@ async function searchSpotifyTrack(query) {
 async function searchItunesTrack(query) {
     try {
         console.log('[iTunes] Searching for:', query);
-        const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=1`);
+        const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=1`, {
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        });
 
         if (!res.ok) {
             throw new Error(`iTunes search error: ${res.status}`);
@@ -134,7 +143,9 @@ async function searchItunesTrack(query) {
 async function searchDeezerTrack(query) {
     try {
         console.log('[Deezer] Searching for:', query);
-        const res = await fetch(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=1`);
+        const res = await fetch(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=1`, {
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        });
 
         if (!res.ok) {
             throw new Error(`Deezer search error: ${res.status}`);
@@ -206,8 +217,9 @@ async function createAudioStreamFromURL(audioUrl, durationSecs = 20) {
     return new Promise((resolve, reject) => {
         const httpModule = audioUrl.startsWith('https') ? https : require('http');
         
-        httpModule.get(audioUrl, (response) => {
+        const req = httpModule.get(audioUrl, (response) => {
             if (response.statusCode !== 200) {
+                response.resume(); // scarta il corpo e libera il socket
                 reject(new Error(`HTTP ${response.statusCode} from audio URL`));
                 return;
             }
@@ -241,6 +253,9 @@ async function createAudioStreamFromURL(audioUrl, durationSecs = 20) {
                 if (settled) return;
                 settled = true;
                 clearTimeout(dataTimeout);
+                // niente processi o download orfani se lo stream non parte
+                ffmpeg.kill('SIGKILL');
+                response.destroy();
                 reject(err);
             };
 
@@ -273,9 +288,12 @@ async function createAudioStreamFromURL(audioUrl, durationSecs = 20) {
                 console.error('[Audio Stream] Timeout: no data from ffmpeg in 3 seconds');
                 settleReject(new Error('Audio stream timeout - no data received'));
             }, 3000);
-        }).on('error', (err) => {
+        });
+        req.on('error', (err) => {
             reject(new Error(`[Audio Download] ${err.message}`));
         });
+        // socket fermo (CDN che non risponde): destroy() fa partire 'error' e il reject
+        req.setTimeout(DOWNLOAD_TIMEOUT_MS, () => req.destroy(new Error('download timeout')));
     });
 }
 
@@ -548,10 +566,9 @@ async function getInvidiousAudioUrl(videoId) {
 
     for (const instance of instances) {
         try {
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 5000);
-            const res = await fetch(`${instance}/api/v1/videos/${videoId}`, { signal: controller.signal });
-            clearTimeout(timeout);
+            const res = await fetch(`${instance}/api/v1/videos/${videoId}`, {
+                signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+            });
             if (!res.ok) continue;
 
             const data = await res.json();
