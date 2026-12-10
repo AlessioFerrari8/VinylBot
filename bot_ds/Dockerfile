@@ -20,11 +20,14 @@ RUN apk add --no-cache ffmpeg opus python3 \
     && pip3 install --no-cache-dir --break-system-packages yt-dlp \
     && apk del .pip
 
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+# I file vengono copiati gia' di proprieta' di node: un chown -R dopo le COPY
+# riscriveva tutto node_modules in un nuovo layer, raddoppiandone il peso.
+COPY --from=deps --chown=node:node /app/node_modules ./node_modules
+COPY --chown=node:node . .
 
-# niente root a runtime
-RUN chown -R node:node /app
+# /app l'ha creata WORKDIR come root e --chown vale solo per i file copiati: il bot
+# deve poterci creare music/ all'avvio (la cartella vuota non e' nel repo)
+RUN chown node:node /app
 USER node
 
 EXPOSE 8888
