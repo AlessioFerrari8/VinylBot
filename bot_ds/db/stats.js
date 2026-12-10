@@ -121,6 +121,9 @@ async function leaderboard(platform, period, scopeId) {
             const snap = await query.get();
             snap.forEach(doc => {
                 const d = doc.data();
+                // documenti di prima delle classifiche per server (id = userId, solo punti):
+                // senza userId finivano tutti sotto `undefined`, un "Player" fantasma in cima
+                if (!d.userId || !d[scopeField]) return;
                 addTo(totals, d.userId, d.name, d.points || 0);
             });
         } else {

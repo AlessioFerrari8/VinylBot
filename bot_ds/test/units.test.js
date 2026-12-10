@@ -93,6 +93,29 @@ test('API: /api/cards and /api/servers include the vs AI record', async () => {
     }
 });
 
+test('global leaderboards: legacy scores without user or server are skipped, no phantom "Player"', async () => {
+    const stats = H.app('db/stats.js');
+    const db = H.app('db/firestore.js');
+    const put = (path, data) => H.firestore.docs.set(path, data);
+    // documenti di prima delle classifiche per server: id = userId, solo i punti
+    put('scores/111111111111111111', { points: 20, streak: 0, maxStreak: 4 });
+    put('scores/222222222222222222', { points: 15, streak: 1, maxStreak: 2 });
+    put('scores/gOld1_u1', { userId: 'u1', guildId: 'gOld1', name: 'One', points: 6 });
+    put('scores/gOld2_u1', { userId: 'u1', guildId: 'gOld2', name: 'One', points: 4 });
+    put('scores/gOld1_u2', { userId: 'u2', guildId: 'gOld1', name: 'Two', points: 3 });
+
+    // sito: classifica globale di sempre
+    const rows = await stats.leaderboard('discord', 'all');
+    assert.ok(!rows.some(r => r.name === 'Player' || r.points === 35), JSON.stringify(rows));
+    assert.deepEqual([rows[0].name, rows[0].points], ['One', 10]);
+    assert.equal(rows.find(r => r.name === 'Two').points, 3);
+
+    // /leaderboard global su Discord
+    const global = await db.getGlobalLeaderboard();
+    assert.ok(global.every(([userId]) => typeof userId === 'string'), JSON.stringify(global));
+    assert.deepEqual(global[0], ['u1', 10]);
+});
+
 test('OG card: latin-ext names render offline, kanji go to the fallback loader', async () => {
     const { renderCardPng, displayName, loadAdditionalAsset } = H.app('web/cardImage.js');
     assert.equal(displayName('Ålesşio 🎸'), 'Ålesşio');

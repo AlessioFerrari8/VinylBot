@@ -159,7 +159,10 @@ async function getGlobalLeaderboard() {
     const snapshot = await scoresCollection.get();
     const totals = new Map();
     snapshot.forEach(doc => {
-        const { userId, points } = doc.data();
+        const { userId, guildId, points } = doc.data();
+        // documenti di prima delle classifiche per server (id = userId, solo punti):
+        // sommati sotto `undefined` erano una riga fantasma in cima
+        if (!userId || !guildId) return;
         totals.set(userId, (totals.get(userId) || 0) + (points || 0));
     });
     return [...totals.entries()].sort((a, b) => b[1] - a[1]);
