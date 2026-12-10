@@ -169,6 +169,7 @@ Spotify's track search with a `genre:` filter returns mostly unknown songs, so a
 
 - An artist game starts from Spotify's search (at most ~40 results); when that gives fewer than 20 different songs, the artist's albums and singles fill the pool up to about 40 (live and reissue editions skipped).
 - If the pool is still short, the game gets fewer rounds (half the pool, at most 10) and says so: "Only N songs available for X: short game."
+- Christmas songs are left out of every pool outside December.
 - Titles keep their inner hyphens ("Anti-Hero", "L-O-V-E"); only Spotify's " - Remastered 2011"-style suffixes are cut. "anti hero" and "antihero" both count as right.
 
 ### Known limitations

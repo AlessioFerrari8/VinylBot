@@ -6,7 +6,7 @@
 require('./firestore'); // inizializza firebase-admin prima di usare admin.firestore()
 const admin = require('firebase-admin');
 const spotify = require('../spotify/client');
-const { dedupeTracks, trackKey } = require('../game/trackPool');
+const { dedupeTracks, dropSeasonal, trackKey } = require('../game/trackPool');
 
 const db = admin.firestore();
 const DAILY_ROUNDS = 5;
@@ -50,7 +50,7 @@ async function pickDailyTracks(date) {
 
     for (let i = 0; i < DAILY_ROUNDS; i++) {
         const decade = DAILY_DECADES[Math.floor(random() * DAILY_DECADES.length)];
-        if (!pools.has(decade)) pools.set(decade, dedupeTracks(await spotify.getTracksByFilter({ decade })));
+        if (!pools.has(decade)) pools.set(decade, dropSeasonal(dedupeTracks(await spotify.getTracksByFilter({ decade })), new Date(`${date}T12:00:00Z`)));
         const pool = pools.get(decade).filter(t => !used.has(trackKey(t)));
         if (!pool.length) continue;
         const track = pool[Math.floor(random() * pool.length)];

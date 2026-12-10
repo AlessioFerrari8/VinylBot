@@ -22,6 +22,10 @@ const GENRES = ['pop', 'rock', 'indie rock', 'metal', 'punk', 'r&b', 'jazz', 'bl
 const MIN_POOL = MAX_ROUNDS * 2;
 const ARTIST_POOL_TARGET = 40;
 
+// Canzoni di Natale: fuori da dicembre non le vuole nessuno, e le pool per decennio
+// (anni '50 e '60 soprattutto) ne erano piene.
+const SEASONAL = /\b(christmas|xmas|navidad|jingle|santa)\b/i;
+
 /** @type {Map<string, string[]>} scopeId (guildId o channelId) -> chiavi recenti */
 const recentTitles = new Map();
 
@@ -66,11 +70,21 @@ function dedupeTracks(tracks) {
 }
 
 /**
+ * Toglie le canzoni di Natale, tranne a dicembre. Se il filtro svuotasse la pool la
+ * lascia com'e': meglio una canzone di Natale che una partita che non parte.
+ */
+function dropSeasonal(tracks, date = new Date()) {
+    if (date.getMonth() === 11) return tracks;
+    const kept = tracks.filter(t => !SEASONAL.test(t.name) && !SEASONAL.test(t.album?.name ?? ''));
+    return kept.length ? kept : tracks;
+}
+
+/**
  * Filtra il pool in base alla modalita'. In "year" le compilation darebbero l'anno
  * della raccolta, non quello del brano: fuori.
  */
 function preparePool(tracks, mode) {
-    const pool = dedupeTracks(tracks);
+    const pool = dropSeasonal(dedupeTracks(tracks));
     if (mode !== 'year') return pool;
     return pool.filter(t => t.album?.album_type !== 'compilation' && Number.isFinite(releaseYear(t)));
 }
@@ -185,6 +199,6 @@ function pickTrack(scopeId, gameState) {
 }
 
 module.exports = {
-    MAX_ROUNDS, DECADES, GENRES, cleanTitle, trackKey, dedupeTracks, preparePool, loadPool,
+    MAX_ROUNDS, DECADES, GENRES, cleanTitle, trackKey, dedupeTracks, dropSeasonal, preparePool, loadPool,
     roundsFor, validateSource, describeSource, avoidSetFor, pickTrack,
 };
