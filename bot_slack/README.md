@@ -39,7 +39,7 @@ Live health check: [vinylbot-slack.alessio.hackclub.app/health](https://vinylbot
   - App-Level Token with scope `connections:write`
   - Reinstall the app to the workspace after any scope/event change — nothing takes effect until you do
 - A Spotify Developer app (Client Credentials only — no redirect URI needed)
-- A Firebase project with Firestore (can be the same one used by `bot_ds` — different ID namespace, no collisions)
+- A Firebase project with Firestore (can be the same one used by `bot_ds` — different ID namespace, no collisions) and a service-account key: Project settings → Service accounts → Generate new private key.
 
 ### Local
 
@@ -49,7 +49,7 @@ npm install
 cp .env.example .env   # fill in the values, see below
 ```
 
-Also drop the Firebase service-account JSON in this folder — the same file `bot_ds` uses works as-is, just copy it over.
+Put the key file downloaded from Firebase in this folder and keep the name Firebase gives it (`<project>-firebase-adminsdk-<id>.json`): the bot looks for that pattern, and `.gitignore` and `.dockerignore` keep it out of git and of the image. The same file `bot_ds` uses works as-is. A key kept somewhere else works too: set `GOOGLE_APPLICATION_CREDENTIALS` to its path.
 
 ```bash
 npm run dev
@@ -68,20 +68,21 @@ SLACK_BOT_TOKEN=xoxb-...      # OAuth & Permissions -> OAuth Tokens (reinstall t
 SLACK_APP_TOKEN=xapp-...      # Basic Information -> App-Level Tokens
 SPOTIFY_CLIENT_ID=...
 SPOTIFY_CLIENT_SECRET=...
-PORT=8889
-DEPLOY_ENV=local_or_vps       # "vps" skips YouTube (blocked from datacenters) - iTunes/Deezer preview + local files only
+PORT=8889                     # keep 8889 in Docker: the compose file and the healthcheck use it
+DEPLOY_ENV=local              # "vps" on a server: skips YouTube (blocked from datacenters) - iTunes/Deezer previews + local files only
 SITE_URL=https://vinylbot.alessio.hackclub.app
 CARD_BASE_URL=https://vinylbot-ds.alessio.hackclub.app   # card share pages are served by the Discord bot
 AI_BASE_URL=https://ai.hackclub.com/proxy/v1              # optional: AI opponent
 AI_API_KEY=...
 AI_MODEL=openai/gpt-4o-mini
-# FIREBASE_CREDENTIALS=...    # required in Docker (one-line JSON, see below); locally use the JSON file instead
+# FIREBASE_CREDENTIALS=...    # required in Docker (one-line JSON, see below)
+# GOOGLE_APPLICATION_CREDENTIALS=/path/to/key.json   # a key file outside this folder
 ```
 
 ### Docker
 
 ```bash
-echo "FIREBASE_CREDENTIALS=$(jq -c . vinylbot-55b21-firebase-adminsdk-fbsvc-3742d0f090.json)" >> .env
+echo "FIREBASE_CREDENTIALS=$(jq -c . ./*-firebase-adminsdk-*.json)" >> .env   # the key on one line
 docker compose up -d --build
 ```
 

@@ -47,10 +47,11 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 ### Prerequisites
 
 - Node.js 22+ (the Docker image uses `node:22-alpine`)
-- A Discord application (Discord Developer Portal) with a bot user — Token + Client ID, invited to your server with `Send Messages`, `Read Message History`, `Connect` and `Speak` permissions:
-  [invite link](https://discord.com/oauth2/authorize?client_id=1487848371137024222&scope=bot%20applications.commands&permissions=3214336) (VinylBot's own app — swap the `client_id` for yours if self-hosting a separate bot)
-- A Spotify Developer app — Client ID/Secret, plus a Redirect URI matching `SPOTIFY_REDIRECT_URI` (only needed for the personal `/auth` flow; the quiz itself only uses Client Credentials, no redirect involved)
-- A Firebase project with Firestore (can be the same one used by `bot_slack` — different collection, no collisions)
+- A Discord application (Discord Developer Portal) with a bot user — Token + Client ID:
+  - **Bot → Privileged Gateway Intents → Message Content Intent: on.** The bot reads the guesses typed in chat, and without this intent Discord refuses the login ("Used disallowed intents"). Server Members and Presence aren't needed.
+  - Invited to your server with `View Channels`, `Send Messages`, `Read Message History`, `Connect` and `Speak`: [invite link](https://discord.com/oauth2/authorize?client_id=1487848371137024222&scope=bot%20applications.commands&permissions=3214336) (VinylBot's own app — swap the `client_id` for yours if self-hosting a separate bot)
+- A Spotify Developer app — Client ID/Secret. A Redirect URI is only needed for the personal `/auth` flow (the quiz itself only uses Client Credentials) and must match `SPOTIFY_REDIRECT_URI` exactly: `http://127.0.0.1:8888/callback` on your machine, `https://<your domain>/callback` on a server. Spotify doesn't accept `localhost`, and allows plain HTTP only on a loopback IP like `127.0.0.1`.
+- A Firebase project with Firestore (can be the same one used by `bot_slack` — different collection, no collisions) and a service-account key: Project settings → Service accounts → Generate new private key.
 
 ### Local
 
@@ -60,13 +61,13 @@ npm install
 cp .env.example .env   # fill in the values, see below
 ```
 
-Also drop the Firebase service-account JSON in this folder.
+Put the key file downloaded from Firebase in this folder and keep the name Firebase gives it (`<project>-firebase-adminsdk-<id>.json`): the bot looks for that pattern, and `.gitignore` and `.dockerignore` keep it out of git and of the image. A key kept somewhere else works too: set `GOOGLE_APPLICATION_CREDENTIALS` to its path.
 
 ```bash
 npm run dev
 ```
 
-Server (Spotify OAuth callback + `/health`) starts on `http://localhost:8888`.
+Server (Spotify OAuth callback + `/health`) starts on `http://127.0.0.1:8888`.
 
 ```bash
 npm test
@@ -79,14 +80,16 @@ Runs the tests (`node:test`, in `test/`): Discord, voice, Firestore, audio, Spot
 ```env
 DISCORD_TOKEN=your_discord_token
 DISCORD_CLIENT_ID=your_client_id
-GUILD_ID=your_test_guild_id     # optional: registers commands to one guild instantly instead
-                                 # of globally (global registration takes up to ~1h to propagate)
+# GUILD_ID=your_test_server_id  # testing only: commands go to that one server, instantly, instead of
+                                # globally (up to ~1h). Leave it unset in production, or the other
+                                # servers never get new or changed commands
 SPOTIFY_CLIENT_ID=...
 SPOTIFY_CLIENT_SECRET=...
-SPOTIFY_REDIRECT_URI=http://localhost:8888/callback
-PORT=8888
-DEPLOY_ENV=local_or_vps         # "vps" skips YouTube (blocked from datacenters) - iTunes/Deezer preview + local files only
-# FIREBASE_CREDENTIALS=...      # required in Docker (one-line JSON, see below); locally use the JSON file instead
+SPOTIFY_REDIRECT_URI=http://127.0.0.1:8888/callback   # /auth only; Spotify refuses localhost
+PORT=8888                       # keep 8888 in Docker: the compose file and the healthcheck use it
+DEPLOY_ENV=local                # "vps" on a server: skips YouTube (blocked from datacenters) - iTunes/Deezer previews + local files only
+# FIREBASE_CREDENTIALS=...      # required in Docker (one-line JSON, see below)
+# GOOGLE_APPLICATION_CREDENTIALS=/path/to/key.json   # a key file outside this folder
 SITE_URL=https://vinylbot.alessio.hackclub.app        # CORS origin for /api and links in bot messages
 PUBLIC_URL=https://vinylbot-ds.alessio.hackclub.app   # this bot's public URL, used in /card links and OG images
 AI_BASE_URL=https://ai.hackclub.com/proxy/v1          # optional: AI opponent (any OpenAI-compatible API)
@@ -98,7 +101,7 @@ AI_MODEL=openai/gpt-4o-mini
 ### Docker
 
 ```bash
-echo "FIREBASE_CREDENTIALS=$(jq -c . vinylbot-55b21-firebase-adminsdk-fbsvc-3742d0f090.json)" >> .env
+echo "FIREBASE_CREDENTIALS=$(jq -c . ./*-firebase-adminsdk-*.json)" >> .env   # the key on one line
 docker compose up -d --build
 ```
 
