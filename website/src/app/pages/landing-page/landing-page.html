@@ -15,33 +15,33 @@
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-3.5 w-3.5 text-vb-purple">
                 <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" />
               </svg>
-              Open Source
+              Open source
               <span class="text-white/25">•</span>
-              Free Forever
+              Free
             </div>
 
             <h1 class="mt-6 font-display text-5xl font-bold leading-[1.05] tracking-tight text-balance text-white md:text-6xl lg:text-7xl">
-              Control your music from
+              Guess the song on
               <span class="bg-gradient-to-r from-vb-discord via-vb-purple to-vb-slack bg-clip-text text-transparent">
                 Discord or Slack.
               </span>
             </h1>
 
             <p class="mt-6 max-w-lg text-lg leading-relaxed text-white/55 text-pretty">
-              VinylBot brings powerful, playful music controls right into your
-              favorite chat app. Queue tracks, run the vinyl game, and vibe with
-              your community, all in one command.
+              The bot plays a clip of a real song and the first person to type the
+              title in chat gets the point. A game is 10 rounds of 30 seconds, with
+              hints at 16, 22 and 26 seconds.
             </p>
 
             <div class="mt-9 flex flex-col gap-3 sm:flex-row">
-              <a [href]="discordInviteUrl" target="_blank" rel="noopener" class="group flex items-center justify-center gap-2 rounded-2xl bg-vb-discord px-6 py-3.5 text-base font-semibold text-white shadow-xl shadow-vb-discord/30 transition-transform hover:-translate-y-0.5 cursor-pointer">
-                Download for Discord
+              <a [href]="discordInvite" target="_blank" rel="noopener" class="group flex items-center justify-center gap-2 rounded-2xl bg-vb-discord px-6 py-3.5 text-base font-semibold text-white shadow-xl shadow-vb-discord/30 transition-transform hover:-translate-y-0.5 cursor-pointer">
+                Add to Discord
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-4 w-4 transition-transform group-hover:translate-x-0.5">
                   <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
                 </svg>
               </a>
-              <a [href]="slackInviteUrl" class="group flex items-center justify-center gap-2 rounded-2xl bg-vb-slack px-6 py-3.5 text-base font-semibold text-white shadow-xl shadow-vb-slack/30 transition-transform hover:-translate-y-0.5 cursor-pointer">
-                Download for Slack
+              <a [href]="slackChannel" target="_blank" rel="noopener" class="group flex items-center justify-center gap-2 rounded-2xl bg-vb-slack px-6 py-3.5 text-base font-semibold text-white shadow-xl shadow-vb-slack/30 transition-transform hover:-translate-y-0.5 cursor-pointer">
+                Play on Hack Club Slack
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-4 w-4 transition-transform group-hover:translate-x-0.5">
                   <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
                 </svg>
@@ -49,7 +49,10 @@
             </div>
 
             <p class="mt-5 text-sm text-white/35">
-              No credit card. No sign-up. Just add and play.
+              No sign-up and no Spotify login: add the bot and run <code class="font-mono text-white/55">/quiz_start</code>.
+              @if (discordServer) {
+                Or <a [href]="discordServer" target="_blank" rel="noopener" class="text-white/60 underline underline-offset-4 hover:text-white">play on our Discord</a>.
+              }
             </p>
           </div>
 
@@ -58,11 +61,11 @@
             <div aria-hidden="true" class="absolute bottom-0 left-0 h-64 w-64 rounded-full bg-vb-slack/25 blur-[90px]"></div>
 
             <div class="absolute right-2 top-0 w-[78%] rotate-[4deg] overflow-hidden rounded-2xl border border-vb-border bg-vb-card shadow-2xl shadow-black/60">
-              <img src="/slack-mockup.png" alt="VinylBot running inside a Slack workspace" width="720" height="520" class="h-auto w-full" />
+              <img src="/slack-mockup.webp" alt="Mockup of VinylBot in a Slack channel" width="1024" height="1024" class="h-auto w-full" />
             </div>
 
             <div class="absolute -left-2 bottom-2 w-[82%] -rotate-[3deg] overflow-hidden rounded-2xl border border-vb-border bg-vb-card shadow-2xl shadow-black/70">
-              <img src="/discord-mockup.png" alt="VinylBot slash commands inside a Discord channel" width="760" height="540" class="h-auto w-full" />
+              <img src="/discord-mockup.webp" alt="Mockup of VinylBot in a Discord channel" width="1024" height="1024" class="h-auto w-full" />
             </div>
           </div>
         </div>
@@ -76,8 +79,8 @@
                 <path d="M12 .5C5.37.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.05-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.34-5.47-5.95 0-1.31.47-2.39 1.24-3.23-.12-.31-.54-1.53.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.18.77.84 1.24 1.92 1.24 3.23 0 4.62-2.81 5.64-5.49 5.94.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.22.7.83.58A12.01 12.01 0 0 0 24 12.5C24 5.87 18.63.5 12 .5Z" />
               </svg>
             </span>
-            <h3 class="mt-4 font-display text-lg font-semibold text-white">Open Source</h3>
-            <p class="mt-1 text-sm leading-relaxed text-white/50">MIT licensed, fully auditable</p>
+            <h3 class="mt-4 font-display text-lg font-semibold text-white">Open source</h3>
+            <p class="mt-1 text-sm leading-relaxed text-white/50">MIT license, code on GitHub</p>
           </div>
 
           <div class="group rounded-2xl border border-vb-border bg-vb-card p-6 transition-colors hover:border-white/20">
@@ -86,8 +89,8 @@
                 <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
               </svg>
             </span>
-            <h3 class="mt-4 font-display text-lg font-semibold text-white">Fast &amp; Reliable</h3>
-            <p class="mt-1 text-sm leading-relaxed text-white/50">Sub-50ms command responses</p>
+            <h3 class="mt-4 font-display text-lg font-semibold text-white">10 rounds</h3>
+            <p class="mt-1 text-sm leading-relaxed text-white/50">30 seconds each, three hints</p>
           </div>
 
           <div class="group rounded-2xl border border-vb-border bg-vb-card p-6 transition-colors hover:border-white/20">
@@ -96,8 +99,8 @@
                 <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />
               </svg>
             </span>
-            <h3 class="mt-4 font-display text-lg font-semibold text-white">Cross Platform</h3>
-            <p class="mt-1 text-sm leading-relaxed text-white/50">Discord &amp; Slack, one bot</p>
+            <h3 class="mt-4 font-display text-lg font-semibold text-white">Discord and Slack</h3>
+            <p class="mt-1 text-sm leading-relaxed text-white/50">Voice channel or audio file</p>
           </div>
 
           <div class="group rounded-2xl border border-vb-border bg-vb-card p-6 transition-colors hover:border-white/20">
@@ -106,7 +109,7 @@
                 <path d="M12 7v14" /><path d="M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8" /><path d="M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5" /><rect x="3" y="7" width="18" height="4" rx="1" />
               </svg>
             </span>
-            <h3 class="mt-4 font-display text-lg font-semibold text-white">Free Forever</h3>
+            <h3 class="mt-4 font-display text-lg font-semibold text-white">Free</h3>
             <p class="mt-1 text-sm leading-relaxed text-white/50">No paywalls, no premium tier</p>
           </div>
         </div>
@@ -117,52 +120,32 @@
         <div class="mx-auto max-w-2xl text-center">
           <span class="text-sm font-semibold uppercase tracking-[0.18em] text-vb-purple">Features</span>
           <h2 class="mt-3 font-display text-4xl font-bold tracking-tight text-balance text-white md:text-5xl">
-            Everything your server needs
+            What's in a game
           </h2>
           <p class="mt-4 text-lg leading-relaxed text-white/50 text-pretty">
-            A focused set of tools that make shared listening effortless and fun.
+            Pick the songs, pick what to guess, then type faster than everyone else.
           </p>
         </div>
 
-        <div class="mt-14 grid gap-5 md:grid-cols-3">
-          <div class="group relative overflow-hidden rounded-3xl border border-vb-border bg-vb-card p-8 transition-transform hover:-translate-y-1">
-            <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-vb-discord to-vb-purple shadow-xl shadow-vb-discord/30">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-7 w-7 text-white">
-                <path d="M9 18V5l12-2v13" /><path d="m9 9 12-2" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
-              </svg>
-            </span>
-            <h3 class="mt-6 font-display text-2xl font-semibold text-white">Music Controls</h3>
-            <p class="mt-3 leading-relaxed text-white/55">
-              Play, pause, queue, shuffle and skip, all through clean slash commands
-              with beautiful now-playing embeds.
-            </p>
-          </div>
-
-          <div class="group relative overflow-hidden rounded-3xl border border-vb-border bg-vb-card p-8 transition-transform hover:-translate-y-1">
-            <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-vb-purple to-vb-slack shadow-xl shadow-vb-purple/30">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-7 w-7 text-white">
-                <circle cx="12" cy="12" r="10" /><path d="M6 12c0-1.7.7-3.2 1.8-4.2" /><circle cx="12" cy="12" r="2" /><path d="M18 12c0 1.7-.7 3.2-1.8 4.2" />
-              </svg>
-            </span>
-            <h3 class="mt-6 font-display text-2xl font-semibold text-white">Vinyl Game</h3>
-            <p class="mt-3 leading-relaxed text-white/55">
-              A built-in guess-the-track game that turns your server into a nightly
-              listening party with scores and streaks.
-            </p>
-          </div>
-
-          <div class="group relative overflow-hidden rounded-3xl border border-vb-border bg-vb-card p-8 transition-transform hover:-translate-y-1">
-            <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-vb-slack to-vb-discord shadow-xl shadow-vb-slack/30">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-7 w-7 text-white">
-                <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
-              </svg>
-            </span>
-            <h3 class="mt-6 font-display text-2xl font-semibold text-white">Lightning Fast</h3>
-            <p class="mt-3 leading-relaxed text-white/55">
-              Optimized command handling and edge caching means every reaction feels
-              instant, even in the busiest servers.
-            </p>
-          </div>
+        <div class="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          @for (f of features; track f.title; let i = $index) {
+            <div class="group relative overflow-hidden rounded-3xl border border-vb-border bg-vb-card p-8 transition-transform hover:-translate-y-1">
+              <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br shadow-xl" [class]="featureColors[i % 3]">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-7 w-7 text-white">
+                  @switch (f.icon) {
+                    @case ('music') { <path d="M9 18V5l12-2v13" /><path d="m9 9 12-2" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /> }
+                    @case ('hint') { <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" /><path d="M10 22h4" /> }
+                    @case ('bot') { <path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2" /><path d="M20 14h2" /><path d="M15 13v2" /><path d="M9 13v2" /> }
+                    @case ('calendar') { <path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /> }
+                    @case ('trophy') { <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" /><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" /><path d="M4 22h16" /><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" /><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" /><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" /> }
+                    @default { <rect width="18" height="14" x="3" y="5" rx="2" /><circle cx="9" cy="11" r="2" /><path d="M15 10h3" /><path d="M15 14h3" /><path d="M6 16c.5-1 1.6-1.5 3-1.5s2.5.5 3 1.5" /> }
+                  }
+                </svg>
+              </span>
+              <h3 class="mt-6 font-display text-2xl font-semibold text-white">{{ f.title }}</h3>
+              <p class="mt-3 leading-relaxed text-white/55">{{ f.desc }}</p>
+            </div>
+          }
         </div>
       </section>
 
@@ -170,10 +153,10 @@
         <div class="mx-auto max-w-2xl text-center">
           <span class="text-sm font-semibold uppercase tracking-[0.18em] text-vb-purple">Platforms</span>
           <h2 class="mt-3 font-display text-4xl font-bold tracking-tight text-balance text-white md:text-5xl">
-            Built for both worlds
+            Same quiz, two chat apps
           </h2>
           <p class="mt-4 text-lg leading-relaxed text-white/50 text-pretty">
-            One codebase, two first-class integrations. Choose where your people already are.
+            Slack has no voice channels, so each bot plays the clip in its own way.
           </p>
         </div>
 
@@ -196,19 +179,19 @@
                   <span class="flex h-6 w-6 items-center justify-center rounded-full bg-vb-discord/10 text-vb-discord">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-3.5 w-3.5"><path d="M20 6 9 17l-5-5" /></svg>
                   </span>
-                  <span class="text-white/70">Slash commands</span>
+                  <span class="text-white/70">Plays the clip in your voice channel</span>
                 </li>
                 <li class="flex items-center gap-3">
                   <span class="flex h-6 w-6 items-center justify-center rounded-full bg-vb-discord/10 text-vb-discord">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-3.5 w-3.5"><path d="M20 6 9 17l-5-5" /></svg>
                   </span>
-                  <span class="text-white/70">Beautiful embeds</span>
+                  <span class="text-white/70">Guesses go in the text chat</span>
                 </li>
                 <li class="flex items-center gap-3">
                   <span class="flex h-6 w-6 items-center justify-center rounded-full bg-vb-discord/10 text-vb-discord">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-3.5 w-3.5"><path d="M20 6 9 17l-5-5" /></svg>
                   </span>
-                  <span class="text-white/70">Community friendly</span>
+                  <span class="text-white/70"><code class="font-mono">/replay</code> plays the clip once more</span>
                 </li>
               </ul>
             </div>
@@ -232,19 +215,19 @@
                   <span class="flex h-6 w-6 items-center justify-center rounded-full bg-vb-slack/10 text-vb-slack">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-3.5 w-3.5"><path d="M20 6 9 17l-5-5" /></svg>
                   </span>
-                  <span class="text-white/70">Workspace integration</span>
+                  <span class="text-white/70">Posts a 15-second clip as a file</span>
                 </li>
                 <li class="flex items-center gap-3">
                   <span class="flex h-6 w-6 items-center justify-center rounded-full bg-vb-slack/10 text-vb-slack">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-3.5 w-3.5"><path d="M20 6 9 17l-5-5" /></svg>
                   </span>
-                  <span class="text-white/70">Team productivity</span>
+                  <span class="text-white/70">Guesses go in the same channel</span>
                 </li>
                 <li class="flex items-center gap-3">
                   <span class="flex h-6 w-6 items-center justify-center rounded-full bg-vb-slack/10 text-vb-slack">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-3.5 w-3.5"><path d="M20 6 9 17l-5-5" /></svg>
                   </span>
-                  <span class="text-white/70">Easy collaboration</span>
+                  <span class="text-white/70">Leaderboard per workspace</span>
                 </li>
               </ul>
             </div>
@@ -256,10 +239,10 @@
         <div class="mx-auto max-w-2xl text-center">
           <span class="text-sm font-semibold uppercase tracking-[0.18em] text-vb-purple">How it works</span>
           <h2 class="mt-3 font-display text-4xl font-bold tracking-tight text-balance text-white md:text-5xl">
-            Up and running in minutes
+            From invite to first round
           </h2>
           <p class="mt-4 text-lg leading-relaxed text-white/50 text-pretty">
-            No servers to manage, no config files to edit. Four steps and you're live.
+            Nobody needs an account, on VinylBot or on Spotify.
           </p>
         </div>
 
@@ -273,8 +256,8 @@
                 </svg>
                 <span class="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-vb-discord to-vb-purple text-xs font-bold text-white">1</span>
               </span>
-              <h3 class="mt-5 font-display text-lg font-semibold text-white">Download</h3>
-              <p class="mt-2 text-sm leading-relaxed text-white/50">Add VinylBot to Discord or Slack in one click.</p>
+              <h3 class="mt-5 font-display text-lg font-semibold text-white">Add the bot</h3>
+              <p class="mt-2 text-sm leading-relaxed text-white/50">Invite it to your Discord server, or join the channel on the Hack Club Slack.</p>
             </li>
 
             <li class="relative flex flex-col items-center text-center lg:items-start lg:text-left">
@@ -284,8 +267,8 @@
                 </svg>
                 <span class="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-vb-discord to-vb-purple text-xs font-bold text-white">2</span>
               </span>
-              <h3 class="mt-5 font-display text-lg font-semibold text-white">Install</h3>
-              <p class="mt-2 text-sm leading-relaxed text-white/50">Invite it to your server or workspace instantly.</p>
+              <h3 class="mt-5 font-display text-lg font-semibold text-white">Join a voice channel</h3>
+              <p class="mt-2 text-sm leading-relaxed text-white/50">On Discord the bot plays the clip there. On Slack it posts the clip in the chat, so skip this step.</p>
             </li>
 
             <li class="relative flex flex-col items-center text-center lg:items-start lg:text-left">
@@ -295,8 +278,8 @@
                 </svg>
                 <span class="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-vb-discord to-vb-purple text-xs font-bold text-white">3</span>
               </span>
-              <h3 class="mt-5 font-display text-lg font-semibold text-white">Connect Spotify</h3>
-              <p class="mt-2 text-sm leading-relaxed text-white/50">Link your account to unlock full playback.</p>
+              <h3 class="mt-5 font-display text-lg font-semibold text-white">Run /quiz_start</h3>
+              <p class="mt-2 text-sm leading-relaxed text-white/50">Give it an artist, or a genre and a decade. <code class="font-mono">/auth</code> is only for the optional Spotify player commands.</p>
             </li>
 
             <li class="relative flex flex-col items-center text-center lg:items-start lg:text-left">
@@ -306,8 +289,8 @@
                 </svg>
                 <span class="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-vb-discord to-vb-purple text-xs font-bold text-white">4</span>
               </span>
-              <h3 class="mt-5 font-display text-lg font-semibold text-white">Enjoy</h3>
-              <p class="mt-2 text-sm leading-relaxed text-white/50">Run a command and start the listening party.</p>
+              <h3 class="mt-5 font-display text-lg font-semibold text-white">Guess</h3>
+              <p class="mt-2 text-sm leading-relaxed text-white/50">Type the answer in chat. The first right one takes the round.</p>
             </li>
           </ol>
         </div>
@@ -321,7 +304,7 @@
               See VinylBot in action
             </h2>
             <p class="mt-4 text-lg leading-relaxed text-white/50 text-pretty">
-              Real, native interfaces on both platforms, pixel-perfect embeds included.
+              Mockups for now, screenshots from real games are on the way.
             </p>
           </div>
         </div>
@@ -335,9 +318,9 @@
               <span class="absolute left-4 top-4 z-10 rounded-full border border-vb-border bg-vb-bg/70 px-3 py-1 text-xs font-medium text-white/70 backdrop-blur">
                 Discord
               </span>
-              <img src="/discord-mockup.png" alt="Discord — Now Playing" width="900" height="620" class="h-auto w-full" />
+              <img src="/discord-mockup.webp" alt="Mockup of VinylBot in a Discord channel" width="1024" height="1024" loading="lazy" class="h-auto w-full" />
               <figcaption class="border-t border-vb-border bg-vb-card px-5 py-4 text-sm font-medium text-white/60">
-                Discord — Now Playing
+                Discord mockup
               </figcaption>
             </figure>
 
@@ -345,23 +328,23 @@
               <span class="absolute left-4 top-4 z-10 rounded-full border border-vb-border bg-vb-bg/70 px-3 py-1 text-xs font-medium text-white/70 backdrop-blur">
                 Slack
               </span>
-              <img src="/slack-mockup.png" alt="Slack — Music Channel" width="900" height="620" class="h-auto w-full" />
+              <img src="/slack-mockup.webp" alt="Mockup of VinylBot in a Slack channel" width="1024" height="1024" loading="lazy" class="h-auto w-full" />
               <figcaption class="border-t border-vb-border bg-vb-card px-5 py-4 text-sm font-medium text-white/60">
-                Slack — Music Channel
+                Slack mockup
               </figcaption>
             </figure>
           </div>
 
           <!-- carousel controls -->
           <div class="mt-6 flex items-center justify-center gap-3">
-            <button (click)="scrollShots(-1)" aria-label="Previous screenshot" class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-vb-border bg-vb-card text-white/60 transition-colors hover:text-white">
+            <button type="button" (click)="scrollShots(-1)" aria-label="Previous screenshot" class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-vb-border bg-vb-card text-white/60 transition-colors hover:text-white">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-5 w-5"><path d="m15 18-6-6 6-6" /></svg>
             </button>
             <div class="flex items-center gap-2">
               <span class="h-2 rounded-full transition-all duration-300" [class]="activeShot() === 0 ? 'w-6 bg-vb-purple' : 'w-2 bg-white/20'"></span>
               <span class="h-2 rounded-full transition-all duration-300" [class]="activeShot() === 1 ? 'w-6 bg-vb-purple' : 'w-2 bg-white/20'"></span>
             </div>
-            <button (click)="scrollShots(1)" aria-label="Next screenshot" class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-vb-border bg-vb-card text-white/60 transition-colors hover:text-white">
+            <button type="button" (click)="scrollShots(1)" aria-label="Next screenshot" class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-vb-border bg-vb-card text-white/60 transition-colors hover:text-white">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-5 w-5"><path d="m9 18 6-6-6-6" /></svg>
             </button>
           </div>
@@ -438,14 +421,14 @@
                     <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
                   </svg>
                   <span class="font-mono text-white/70">bot_slack</span>
-                  <span class="truncate text-white/40">— the Slack version, in development</span>
+                  <span class="truncate text-white/40">— the Slack quiz bot</span>
                 </div>
                 <div class="flex items-center gap-2.5 text-sm text-white/55">
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-4 w-4 shrink-0 text-vb-purple">
                     <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
                   </svg>
                   <span class="font-mono text-white/70">website</span>
-                  <span class="truncate text-white/40">— landing page &amp; docs (Angular)</span>
+                  <span class="truncate text-white/40">— this site: docs and leaderboards (Angular)</span>
                 </div>
               </div>
 
@@ -477,7 +460,7 @@
         <div class="mt-12 space-y-3">
           @for (f of faqs; track f.q; let i = $index) {
             <div class="overflow-hidden rounded-2xl border border-vb-border bg-vb-card transition-colors hover:border-white/15">
-              <button (click)="toggle(i)" class="flex w-full items-center justify-between gap-4 px-6 py-5 text-left">
+              <button type="button" (click)="toggle(i)" [attr.aria-expanded]="open() === i" [attr.aria-controls]="'faq-' + i" class="flex w-full cursor-pointer items-center justify-between gap-4 px-6 py-5 text-left">
                 <span class="font-display text-base font-semibold text-white md:text-lg">
                   {{ f.q }}
                 </span>
@@ -490,6 +473,8 @@
                 </span>
               </button>
               <div
+                [id]="'faq-' + i"
+                [inert]="open() !== i"
                 class="grid transition-all duration-300 ease-out"
                 [class]="open() === i ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'"
               >
@@ -519,20 +504,25 @@
               </svg>
             </span>
             <h2 class="mx-auto mt-6 max-w-2xl font-display text-4xl font-bold tracking-tight text-balance text-white md:text-6xl">
-              Start playing in seconds.
+              Ready for a round?
             </h2>
             <p class="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-white/60 text-pretty">
-              Add VinylBot to your Discord server or Slack workspace and turn any
-              channel into a listening party.
+              Add the bot to your Discord server, or try it now in the VinylBot
+              channel on the Hack Club Slack.
             </p>
 
             <div class="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-              <a [href]="discordInviteUrl" target="_blank" rel="noopener" class="rounded-2xl bg-vb-discord px-7 py-3.5 text-base font-semibold text-white shadow-xl shadow-vb-discord/30 transition-transform hover:-translate-y-0.5 cursor-pointer">
-                Download for Discord
+              <a [href]="discordInvite" target="_blank" rel="noopener" class="rounded-2xl bg-vb-discord px-7 py-3.5 text-base font-semibold text-white shadow-xl shadow-vb-discord/30 transition-transform hover:-translate-y-0.5 cursor-pointer">
+                Add to Discord
               </a>
-              <a [href]="slackInviteUrl" class="rounded-2xl bg-vb-slack px-7 py-3.5 text-base font-semibold text-white shadow-xl shadow-vb-slack/30 transition-transform hover:-translate-y-0.5 cursor-pointer">
-                Download for Slack
+              <a [href]="slackChannel" target="_blank" rel="noopener" class="rounded-2xl bg-vb-slack px-7 py-3.5 text-base font-semibold text-white shadow-xl shadow-vb-slack/30 transition-transform hover:-translate-y-0.5 cursor-pointer">
+                Play on Hack Club Slack
               </a>
+              @if (discordServer) {
+                <a [href]="discordServer" target="_blank" rel="noopener" class="rounded-2xl border border-vb-border bg-white/[0.04] px-7 py-3.5 text-base font-semibold text-white transition-transform hover:-translate-y-0.5 cursor-pointer">
+                  Play on our Discord
+                </a>
+              }
             </div>
           </div>
         </div>
