@@ -11,8 +11,10 @@ process.on('uncaughtException', (err) => {
 
 const { App } = require("@slack/bolt");
 const quizCommands = require("./commands/quiz");
+const database = require("./db/firestore");
 const GameManager = require("./game/GameManager");
 const RoundHandler = require("./game/RoundHandler");
+const names = require("./game/names");
 const { unescapeSlack } = require("./util/slack");
 
 const app = new App({
@@ -73,4 +75,9 @@ web.listen(process.env.PORT || 8889, "0.0.0.0", () => {
   await app.start();
   botReady = true;
   console.log("bot is running!");
+
+  // nomi e workspace per le classifiche del sito, per chi ha fatto punti prima che li
+  // salvassimo o mentre users.info/team.info fallivano (senza scope: un avviso e basta)
+  database.backfillProfiles(names.backfillLookup(app.client))
+    .catch(err => console.error("[backfill]", err.message));
 })();

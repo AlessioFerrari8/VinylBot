@@ -33,7 +33,7 @@ Live health check: [vinylbot-slack.alessio.hackclub.app/health](https://vinylbot
 ### Prerequisites
 - Node.js 22+ (the Docker image uses `node:22-alpine`)
 - A Slack app with **Socket Mode** enabled:
-  - Bot Token Scopes: `chat:write`, `commands`, `files:write`, `channels:history` (read guesses in public channels), `users:read` and `team:read` (names for the leaderboards), `groups:history` (only if you'll play in private channels, see note below)
+  - Bot Token Scopes: `chat:write`, `commands`, `files:write`, `channels:history` (read guesses in public channels), `users:read` and `team:read` (names for the leaderboards: at startup the bot also fills in the names missing from older scores; without these scopes it logs one warning and players show up as "Player"), `groups:history` (only if you'll play in private channels, see note below)
   - Event Subscriptions → bot events `message.channels` (public channels) and `message.groups` (private channels) — add both unless you're sure you'll only ever play in public ones
   - Slash Commands: the 9 listed above, created under "Slash Commands"
   - App-Level Token with scope `connections:write`

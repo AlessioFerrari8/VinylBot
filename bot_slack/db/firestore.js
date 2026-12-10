@@ -93,6 +93,41 @@ async function addPoint(userId, teamId, { name, serverName, vsAi = false } = {})
     });
 }
 
+/**
+ * Completa i documenti a cui mancano nome, workspace o cardId (scritti prima che li
+ * salvassimo, o mentre users.info/team.info fallivano): senza, sul sito comparirebbero
+ * come "Player" e /vinylbot-card non avrebbe un link. Gira all'avvio, come in bot_ds.
+ * @param {Object} lookup - { userName(userId), teamName(teamId) } (names.backfillLookup):
+ *   il nome o null se Slack non lo da'; chiamati solo per i campi che mancano
+ * @returns {Promise<number>} documenti aggiornati
+ */
+async function backfillProfiles({ userName, teamName }) {
+    const snap = await scoresCollection.get();
+    let updated = 0;
+    for (const doc of snap.docs) {
+        const d = doc.data();
+        // senza punti e' il documento di resetStreak di chi ha solo sbagliato: non compare
+        // nelle classifiche, inutile chiedere a Slack il suo nome
+        if (!d.points || !d.userId || !d.teamId || (d.name && d.serverName && d.cardId)) continue;
+        try {
+            const name = d.name ? null : await userName(d.userId);
+            const serverName = d.serverName ? null : await teamName(d.teamId);
+            const fields = {
+                ...(name && { name }),
+                ...(serverName && { serverName }),
+                ...(!d.cardId && { cardId: newCardId() }),
+            };
+            if (!Object.keys(fields).length) continue;
+            await doc.ref.update(fields);
+            updated += 1;
+        } catch (err) {
+            console.warn(`[Firestore] backfill ${doc.id} skipped:`, err.message);
+        }
+    }
+    if (updated) console.log(`[Firestore] backfill: ${updated} profiles completed`);
+    return updated;
+}
+
 /** Id della card di un giocatore, per /vinylbot-card. */
 async function getCardId(userId, teamId) {
     const doc = await scoresCollection.doc(scoreDocId(teamId, userId)).get();
@@ -228,6 +263,7 @@ module.exports = {
     recordVsAi,
     getVsAiRecord,
     normalizeRecord,
+    backfillProfiles,
     getCardId,
     getScore,
     getLeaderboard,
