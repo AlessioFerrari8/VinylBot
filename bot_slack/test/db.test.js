@@ -108,6 +108,13 @@ test('backfill: missing_scope is a single warning per scope, no crash, cards sti
     assert.deepEqual(again.warnings, []);
 });
 
+test('global leaderboard: players who never scored are not listed', async () => {
+    put('T1_U1', { userId: 'U1', teamId: 'T1', points: 4, name: 'Ada' });
+    put('T2_U1', { userId: 'U1', teamId: 'T2', points: 1 });
+    put('T1_U2', { userId: 'U2', teamId: 'T1', streak: 0 }); // resetStreak: ha solo sbagliato
+    assert.deepEqual(await database.getGlobalLeaderboard(), [['U1', 5, 'Ada']]);
+});
+
 test('backfill: other Slack errors skip that name only', async () => {
     put('T1_U1', { userId: 'U1', teamId: 'T1', points: 3, cardId: 'CARD1', serverName: 'W' });
     put('T1_U2', { userId: 'U2', teamId: 'T1', points: 2, cardId: 'CARD2', serverName: 'W' });

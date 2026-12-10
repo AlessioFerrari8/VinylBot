@@ -167,7 +167,10 @@ async function getGlobalLeaderboard() {
     const snapshot = await scoresCollection.get();
     const totals = new Map();
     snapshot.forEach(doc => {
-        const { userId, points, name } = doc.data();
+        const { userId, teamId, points, name } = doc.data();
+        // chi ha solo sbagliato ha un documento senza punti (resetStreak): senza questo
+        // filtro finiva in classifica come "Player — 0 pts"
+        if (!userId || !teamId || !points) return;
         const entry = totals.get(userId) ?? [userId, 0, null];
         entry[1] += points || 0;
         entry[2] = entry[2] ?? name ?? null;
