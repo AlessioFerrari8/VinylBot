@@ -68,6 +68,59 @@ function isCorrectAnswer(guess, question) {
     return given === expected || compact(given) === compact(expected);
 }
 
+// Versioni che non sono il brano originale: se la clip e' una di queste, non e' la
+// canzone della domanda.
+const NOT_ORIGINAL = /karaoke|instrumental|originally performed|tribute/i;
+// Varianti accettate solo se lo e' anche il brano di Spotify (un titolo "Live" vuole
+// la clip live, uno in studio no).
+const VARIANT_WORDS = ['live', 'remix', 'acoustic', 'demo', 'cover'];
+
+function variantsOf(name) {
+    const words = new Set(name.toLowerCase().split(/[^\p{L}\p{N}]+/u));
+    return VARIANT_WORDS.filter(w => words.has(w));
+}
+
+// "<parola> Version/Edit/Mix": se la parola non e' nel titolo di Spotify e' un'altra
+// incisione ("Bailando - Spanish Version" contro "Bailando (English Version)").
+// Queste invece non cambiano la canzone.
+const VERSION_TAG = /(\p{L}+)\s+(version|edit|mix)\b/giu;
+const NEUTRAL_TAGS = new Set([
+    'album', 'single', 'original', 'full', 'length', 'radio', 'lp', 'extended', 'remastered',
+    'remaster', 'mono', 'stereo', 'edited', 'short', 'long', 'explicit', 'clean', 'main', 'studio',
+]);
+
+function hasForeignVersion(candidateName, trackName) {
+    const wanted = trackName.toLowerCase();
+    return [...candidateName.matchAll(VERSION_TAG)]
+        .map(m => m[1].toLowerCase())
+        .some(word => !NEUTRAL_TAGS.has(word) && !wanted.includes(word));
+}
+
+/**
+ * La preview trovata su iTunes/Deezer e' davvero il brano di Spotify? L'artista deve
+ * contenere quello principale di Spotify e il titolo deve iniziare con il titolo pulito
+ * (a parola intera: "Love" non vale per "Lovely").
+ * @param {{name: string, artist: string, album?: string}} candidate
+ * @param {Object} track - track Spotify
+ */
+function isSameSong(candidate, track) {
+    if (!candidate?.name || !candidate.artist) return false;
+    const text = `${candidate.name} ${candidate.artist} ${candidate.album ?? ''}`;
+    if (NOT_ORIGINAL.test(text) && !NOT_ORIGINAL.test(track.name)) return false;
+
+    const wanted = variantsOf(track.name);
+    if (variantsOf(candidate.name).some(w => !wanted.includes(w))) return false;
+    if (hasForeignVersion(candidate.name, track.name)) return false;
+
+    const artist = compact(normalize(track.artists[0].name));
+    if (!artist || !compact(normalize(candidate.artist)).includes(artist)) return false;
+
+    const title = normalize(cleanTitle(track.name) || track.name);
+    const found = normalize(candidate.name);
+    if (!title) return true;
+    return found === title || found.startsWith(`${title} `) || compact(found) === compact(title);
+}
+
 function maskText(chars, revealed) {
     return chars.map((ch, i) => (ch === ' ' ? ' ' : revealed.has(i) ? ch : '\\_')).join('');
 }
@@ -124,5 +177,5 @@ function revealLabel(question) {
 }
 
 module.exports = {
-    HINT_SCHEDULE_MS, buildQuestion, isCorrectAnswer, buildHints, revealLabel, normalize,
+    HINT_SCHEDULE_MS, buildQuestion, isCorrectAnswer, buildHints, revealLabel, normalize, isSameSong,
 };

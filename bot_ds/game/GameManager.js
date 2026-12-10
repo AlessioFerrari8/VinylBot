@@ -55,54 +55,61 @@ function createPlayer() {
 }
 
 /**
- * Prova a ottenere l'audio per una track (Spotify preview / iTunes / Deezer / YouTube,
- * a seconda di DEPLOY_ENV — vedi YouTubeSearch.createAudioStreamSmart). Se lo stream
- * non e' disponibile ripiega su una canzone locale casuale, ma solo in modalita' "song"
- * fuori dalla sfida del giorno: in "artist" e "year" il file locale non ha ne' artista
- * ne' anno affidabili, e nella daily tutti devono sentire gli stessi brani.
+ * Prova a ottenere l'audio esatto per una track (preview Deezer/iTunes, poi YouTube
+ * a seconda di DEPLOY_ENV — vedi YouTubeSearch.createAudioStreamSmart).
  * @returns {Promise<{resource, currentSong, replay: () => Promise<Object>}|null>}
  */
 async function resolveTrackAudio(track, gameState) {
-    const query = `${track.name} ${track.artists[0].name}`;
-    console.log('[GameManager] Searching for:', query);
     try {
-        const audioStream = await YouTube.createAudioStreamSmart(query);
+        const audioStream = await YouTube.createAudioStreamSmart(track);
         return {
             resource: createAudioResource(audioStream.stream, { inputType: audioStream.type }),
             currentSong: buildQuestion(track, gameState.mode, audioStream.source),
             url: spotifyUrl(track),
             // uno stream si consuma riproducendolo: per il replay se ne apre uno nuovo
             replay: async () => {
-                const again = await YouTube.createAudioStreamSmart(query);
+                const again = await YouTube.createAudioStreamSmart(track);
                 return createAudioResource(again.stream, { inputType: again.type });
             },
         };
     } catch (error) {
         console.warn('[GameManager] Stream non disponibile:', error.message);
-        if (gameState.mode !== 'song' || gameState.fixedOrder || localMusic.songs.length === 0) return null;
-
-        const randomSong = localMusic.getRandomSong();
-        const resource = localMusic.createAudioResourceFromFile(randomSong.filePath);
-        if (!resource) return null;
-
-        return {
-            resource,
-            currentSong: buildQuestion({ name: randomSong.name, artists: [{ name: 'Local' }] }, 'song', 'local'),
-            replay: async () => localMusic.createAudioResourceFromFile(randomSong.filePath),
-        };
+        return null;
     }
 }
 
+/**
+ * Ultima spiaggia: una canzone locale casuale, ma solo in modalita' "song" fuori
+ * dalla sfida del giorno: in "artist" e "year" il file locale non ha ne' artista ne'
+ * anno affidabili, e nella daily tutti devono sentire gli stessi brani.
+ */
+function localAudio(gameState) {
+    if (gameState.mode !== 'song' || gameState.fixedOrder || localMusic.songs.length === 0) return null;
+
+    const randomSong = localMusic.getRandomSong();
+    const resource = localMusic.createAudioResourceFromFile(randomSong.filePath);
+    if (!resource) return null;
+
+    return {
+        resource,
+        currentSong: buildQuestion({ name: randomSong.name, artists: [{ name: 'Local' }] }, 'song', 'local'),
+        replay: async () => localMusic.createAudioResourceFromFile(randomSong.filePath),
+    };
+}
+
+// Tracce da provare prima del file locale: senza una preview che corrisponda si passa
+// alla successiva invece di far sentire una canzone diversa.
+const MAX_TRACK_ATTEMPTS = 5;
+
 /** Prova qualche traccia prima di arrendersi: una sola senza audio non blocca la partita. */
 async function nextPlayableAudio(guildId, gameState) {
-    const MAX_TRACK_ATTEMPTS = 3;
     for (let attempt = 0; attempt < MAX_TRACK_ATTEMPTS; attempt++) {
         const track = pickTrack(guildId, gameState);
         if (!track) return null; // sfida del giorno: brani finiti
         const audio = await resolveTrackAudio(track, gameState);
         if (audio) return audio;
     }
-    return null;
+    return localAudio(gameState);
 }
 
 /** Link Spotify del brano per il recap di fine partita (la daily salva solo l'id). */

@@ -8,7 +8,7 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 
 ## How it works
 
-- `/quiz_start` builds a pool of songs (one artist, or a genre and/or decade), joins your voice channel and plays a ~20s preview. Two games in a row on the same server don't repeat songs.
+- `/quiz_start` builds a pool of songs (one artist, or a genre and/or decade), joins your voice channel and plays a ~20s preview of that exact song. Two games in a row on the same server don't repeat songs.
 - Type the answer in chat. First correct guess wins the point (and streak), then the next round starts. Hints arrive at 16, 22 and 26 seconds of a 30-second round. 10 rounds per game, then the game recap: this game's podium (points and best streak) and the songs played, with Spotify links.
 - No Spotify login needed to play: the quiz only uses Spotify's app-level search.
 - Separately, `/auth` links your own Spotify account so you can control your personal playback from Discord (`/play`, `/pause`, `/resume`, `/skip`, `/previous`, `/volume`, `/nowplaying`) — unrelated to the quiz game, no auth needed just to play.
@@ -78,7 +78,7 @@ SPOTIFY_CLIENT_ID=...
 SPOTIFY_CLIENT_SECRET=...
 SPOTIFY_REDIRECT_URI=http://localhost:8888/callback
 PORT=8888
-DEPLOY_ENV=local_or_vps         # "vps" skips YouTube (blocked from datacenters) - Spotify/iTunes/Deezer preview + local files only
+DEPLOY_ENV=local_or_vps         # "vps" skips YouTube (blocked from datacenters) - iTunes/Deezer preview + local files only
 # FIREBASE_CREDENTIALS=...      # deploy only; locally use the JSON file instead
 SITE_URL=https://vinylbot.alessio.hackclub.app        # CORS origin for /api and links in bot messages
 PUBLIC_URL=https://vinylbot-ds.alessio.hackclub.app   # this bot's public URL, used in /card links and OG images
@@ -133,12 +133,14 @@ If the domain/port is fronted by the Nest ingress, remember to open a matching v
 
 For each round the bot needs a short preview of the chosen song, tried in this order:
 
-1. **Spotify preview** — tried first always, works from anywhere including a datacenter, but not every track has one (Spotify stopped guaranteeing `preview_url` for a lot of the catalog).
-2. **iTunes** and **Deezer** search previews — free, no auth, no bot detection, also work from any IP. Cover a lot of what Spotify misses.
+1. **Deezer by ISRC** — the exact recording Spotify picked, looked up by its ISRC code. Free, no auth, no bot detection, works from any IP.
+2. **iTunes** and **Deezer** search previews — searched by title and artist; a result is used only if it really is that song (same main artist, title starting with the clean title, no karaoke/instrumental/tribute/cover, no live or other-language version unless the Spotify track is one). If nothing matches, the bot moves on to the next song of the pool instead of playing a different one.
 3. **YouTube** (`play-dl` → Invidious → `yt-dlp` with cookies) — only attempted when `DEPLOY_ENV=local`. YouTube actively blocks/rate-limits datacenter IPs, so this whole chain is skipped on `DEPLOY_ENV=vps` — trying it there would just fail slowly.
-4. **Local files** in `music/` — last resort, works everywhere, but only if you've actually put mp3s in there (the folder is empty by default).
+4. **Local files** in `music/` — last resort after 5 songs without audio, title mode only, works everywhere, but only if you've actually put mp3s in there (the folder is empty by default).
 
-So use `DEPLOY_ENV=local` on your own machine (full fallback chain) and `DEPLOY_ENV=vps` on a server (Spotify/iTunes/Deezer preview + local files only). If an artist's tracks mostly lack previews on all three services, drop a handful of mp3s into `music/` as a safety net so rounds don't run out of songs.
+Spotify's own `preview_url` isn't used: with client credentials it's always empty.
+
+So use `DEPLOY_ENV=local` on your own machine (full fallback chain) and `DEPLOY_ENV=vps` on a server (iTunes/Deezer previews + local files only).
 
 ### Scores and leaderboard
 

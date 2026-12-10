@@ -13,7 +13,24 @@ const os = require('os');
 const https = require('https');
 const crypto = require('crypto');
 
+const { cleanTitle } = require('./trackPool');
+const { isSameSong } = require('./questions');
+
 const CLIP_SECONDS = 15;
+
+// Ogni chiamata HTTP ha un tetto: un servizio che non risponde non deve tenere fermo
+// il round.
+const FETCH_TIMEOUT_MS = 4000;
+
+// Quanti risultati guardare nelle search di iTunes e Deezer: il primo spesso e' una
+// cover, un karaoke o un omonimo, il brano giusto di solito e' entro i primi 10.
+const PREVIEW_SEARCH_LIMIT = 10;
+
+async function fetchJson(url) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+}
 
 function tmpMp3Path() {
     return path.join(os.tmpdir(), `vinylbot-${crypto.randomBytes(6).toString('hex')}.mp3`);
@@ -159,121 +176,109 @@ async function searchSong(query) {
     }
 }
 
-async function searchItunesTrack(query) {
+// metodo 1 per vps -> itunes
+async function searchItunesTracks(query) {
     try {
-        const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=1`);
-        if (!res.ok) throw new Error(`iTunes search error: ${res.status}`);
-        const data = await res.json();
-        const track = data.results?.[0];
-        if (!track || !track.previewUrl) return null;
-
-        return {
+        const data = await fetchJson(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=${PREVIEW_SEARCH_LIMIT}`);
+        return (data.results ?? []).filter(t => t.previewUrl).map(track => ({
             name: track.trackName,
             artist: track.artistName,
+            album: track.collectionName,
             preview_url: track.previewUrl,
-        };
+        }));
     } catch (error) {
         console.error('[iTunes] search error:', error.message);
-        return null;
+        return [];
     }
 }
 
-async function searchDeezerTrack(query) {
+// metodo 2 per vps -> deezer
+async function searchDeezerTracks(query) {
     try {
-        const res = await fetch(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=1`);
-        if (!res.ok) throw new Error(`Deezer search error: ${res.status}`);
-        const data = await res.json();
-        const track = data.data?.[0];
-        if (!track || !track.preview) return null;
+        const data = await fetchJson(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=${PREVIEW_SEARCH_LIMIT}`);
+        return (data.data ?? []).filter(t => t.preview && t.readable !== false).map(track => ({
+            name: track.title,
+            artist: track.artist?.name,
+            album: track.album?.title,
+            preview_url: track.preview,
+            isrc: track.isrc,
+        }));
+    } catch (error) {
+        console.error('[Deezer] search error:', error.message);
+        return [];
+    }
+}
 
+// metodo 3 -> preview_url di spotify
+// (tolto: con le credenziali client preview_url e' sempre null, e chiedeva un token
+// nuovo a ogni round. Al suo posto il brano Deezer esatto per ISRC.)
+async function searchDeezerByIsrc(isrc) {
+    try {
+        const track = await fetchJson(`https://api.deezer.com/track/isrc:${encodeURIComponent(isrc)}`);
+        // readable false = non ascoltabile qui, e la preview arriva vuota
+        if (track.error || !track.preview || track.readable === false) return null;
         return {
             name: track.title,
             artist: track.artist?.name,
+            album: track.album?.title,
             preview_url: track.preview,
         };
     } catch (error) {
-        console.error('[Deezer] search error:', error.message);
-        return null;
-    }
-}
-
-async function searchSpotifyTrack(query) {
-    try {
-        const tokenResponse = await fetch('https://accounts.spotify.com/api/token', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'Authorization': 'Basic ' + Buffer.from(
-                    `${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`
-                ).toString('base64'),
-            },
-            body: 'grant_type=client_credentials',
-        });
-        if (!tokenResponse.ok) throw new Error(`Spotify token error: ${tokenResponse.status}`);
-        const { access_token } = await tokenResponse.json();
-
-        const searchResponse = await fetch(
-            `https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=track&limit=1`,
-            { headers: { Authorization: `Bearer ${access_token}` } }
-        );
-        if (!searchResponse.ok) throw new Error(`Spotify search error: ${searchResponse.status}`);
-        const { tracks } = await searchResponse.json();
-        const track = tracks?.items?.[0];
-        if (!track || !track.preview_url) return null;
-
-        return {
-            name: track.name,
-            artist: track.artists.map(a => a.name).join(', '),
-            preview_url: track.preview_url,
-        };
-    } catch (error) {
-        console.error('[Spotify] search error:', error.message);
+        console.error('[Deezer] ISRC lookup error:', error.message);
         return null;
     }
 }
 
 /**
- * Trova un estratto audio pronto (mp3, ~15s) per la query data.
- * Prova sempre Spotify preview, poi iTunes, poi Deezer (nessuno ha bot detection,
- * funzionano ovunque incluso da datacenter). Su DEPLOY_ENV=vps si ferma qui e lancia
- * NO_LOCAL_STREAM (YouTube è bloccato dai datacenter) cosi il chiamante ripiega sui
- * file locali; altrimenti prova anche YouTube.
- * @param {string} query
+ * Trova la preview del brano esatto della domanda: prima per ISRC su Deezer, poi per
+ * titolo e artista su iTunes e Deezer, tenendo solo un risultato che sia davvero quel
+ * brano (questions.isSameSong). Prima si prendeva il primo risultato della search, e
+ * capitava di sentire una canzone diversa da quella da indovinare.
+ * @param {Object} track - track Spotify (o della sfida del giorno)
+ * @returns {Promise<Object|null>} { preview_url, source, name, artist, ... }
+ */
+async function findPreview(track) {
+    const isrc = track.isrc || track.external_ids?.isrc;
+    if (isrc) {
+        const exact = await searchDeezerByIsrc(isrc);
+        if (exact) return { ...exact, source: 'deezer' };
+    }
+
+    const query = `${cleanTitle(track.name) || track.name} ${track.artists[0].name}`;
+    const itunes = (await searchItunesTracks(query)).find(c => isSameSong(c, track));
+    if (itunes) return { ...itunes, source: 'itunes' };
+
+    const deezer = await searchDeezerTracks(query);
+    const match = (isrc && deezer.find(c => c.isrc === isrc)) || deezer.find(c => isSameSong(c, track));
+    if (match) return { ...match, source: 'deezer' };
+
+    console.warn('[Preview] Nessuna preview corrisponde a:', query);
+    return null;
+}
+
+/**
+ * Trova un estratto audio pronto (mp3, ~15s) per una track: la preview esatta da
+ * Deezer o iTunes (findPreview; nessuno dei due ha bot detection, funzionano anche da
+ * datacenter). Su DEPLOY_ENV=vps si ferma qui e lancia NO_LOCAL_STREAM (YouTube è
+ * bloccato dai datacenter) cosi il chiamante passa alla traccia successiva;
+ * altrimenti prova anche YouTube.
+ * @param {Object} track - track Spotify (o della sfida del giorno)
  * @returns {Promise<{filePath: string, source: string}>}
  */
-async function createAudioClipSmart(query) {
+async function createAudioClipSmart(track) {
     const isVps = process.env.DEPLOY_ENV === 'vps';
+    const query = `${cleanTitle(track.name) || track.name} ${track.artists[0].name}`;
 
     console.log('[Audio Clip Smart] Cerco:', query);
 
     try {
-        const spotifyTrack = await searchSpotifyTrack(query);
-        if (spotifyTrack) {
-            const filePath = await downloadToMp3(spotifyTrack.preview_url);
-            return { filePath, source: 'spotify' };
+        const preview = await findPreview(track);
+        if (preview) {
+            const filePath = await downloadToMp3(preview.preview_url);
+            return { filePath, source: preview.source };
         }
     } catch (err) {
-        console.warn('[Audio Clip Smart] Spotify failed:', err.message);
-    }
-
-    try {
-        const itunesTrack = await searchItunesTrack(query);
-        if (itunesTrack) {
-            const filePath = await downloadToMp3(itunesTrack.preview_url);
-            return { filePath, source: 'itunes' };
-        }
-    } catch (err) {
-        console.warn('[Audio Clip Smart] iTunes failed:', err.message);
-    }
-
-    try {
-        const deezerTrack = await searchDeezerTrack(query);
-        if (deezerTrack) {
-            const filePath = await downloadToMp3(deezerTrack.preview_url);
-            return { filePath, source: 'deezer' };
-        }
-    } catch (err) {
-        console.warn('[Audio Clip Smart] Deezer failed:', err.message);
+        console.warn('[Audio Clip Smart] Preview failed:', err.message);
     }
 
     if (isVps) throw new Error('NO_LOCAL_STREAM');
@@ -291,4 +296,4 @@ async function createAudioClipSmart(query) {
     throw new Error('Impossibile trovare la canzone su nessuna piattaforma');
 }
 
-module.exports = { createAudioClipSmart };
+module.exports = { createAudioClipSmart, findPreview };

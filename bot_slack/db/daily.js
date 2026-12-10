@@ -34,6 +34,8 @@ function seededRandom(seed) {
 function slim(track) {
     return {
         name: track.name,
+        // per la clip esatta: Deezer cerca il brano per ISRC (YouTubeSearch.findPreview)
+        isrc: track.external_ids?.isrc ?? track.isrc ?? null,
         artists: track.artists.map(a => ({ id: a.id, name: a.name })),
         album: { release_date: track.album?.release_date ?? null },
     };

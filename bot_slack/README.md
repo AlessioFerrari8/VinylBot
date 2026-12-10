@@ -62,7 +62,7 @@ SLACK_APP_TOKEN=xapp-...      # Basic Information -> App-Level Tokens
 SPOTIFY_CLIENT_ID=...
 SPOTIFY_CLIENT_SECRET=...
 PORT=8889
-DEPLOY_ENV=local_or_vps       # "vps" skips YouTube (blocked from datacenters) - Spotify preview + local files only
+DEPLOY_ENV=local_or_vps       # "vps" skips YouTube (blocked from datacenters) - iTunes/Deezer preview + local files only
 SITE_URL=https://vinylbot.alessio.hackclub.app
 CARD_BASE_URL=https://vinylbot-ds.alessio.hackclub.app   # card share pages are served by the Discord bot
 AI_BASE_URL=https://ai.hackclub.com/proxy/v1              # optional: AI opponent
@@ -118,8 +118,11 @@ Check it's actually up: `ssh alessio@hackclub.app "docker logs vinylbot-slack --
 
 For each round the bot needs a ~15s mp3 of the chosen song, and tries these sources in order:
 
-1. **Spotify preview** — tried first always, works from anywhere (including a datacenter), but not every track has one: Spotify stopped guaranteeing a `preview_url` for a lot of catalog, so this alone won't cover every artist.
-2. **YouTube** (`play-dl`/`yt-dlp`) — only attempted when `DEPLOY_ENV=local`. YouTube actively blocks/rate-limits requests coming from datacenter/hosting-provider IPs (the kind almost every VPS uses), so this step is **skipped entirely** when `DEPLOY_ENV=vps` — trying it there would just fail slowly and waste time before falling through anyway.
-3. **Local files** in `music/` — last resort, works everywhere, but only if you've actually put mp3s in there (the folder is empty by default).
+1. **Deezer by ISRC** — the exact recording Spotify picked, looked up by its ISRC code. Works from anywhere, including a datacenter.
+2. **iTunes** and **Deezer** search previews — searched by title and artist; a result is used only if it really is that song (same main artist, title starting with the clean title, no karaoke/instrumental/tribute/cover, no live or other-language version unless the Spotify track is one). If nothing matches, the bot moves on to the next song of the pool instead of playing a different one.
+3. **YouTube** (`play-dl`/`yt-dlp`) — only attempted when `DEPLOY_ENV=local`. YouTube actively blocks/rate-limits requests coming from datacenter/hosting-provider IPs (the kind almost every VPS uses), so this step is **skipped entirely** when `DEPLOY_ENV=vps` — trying it there would just fail slowly and waste time before falling through anyway.
+4. **Local files** in `music/` — last resort after 5 songs without audio, title mode only, works everywhere, but only if you've actually put mp3s in there (the folder is empty by default).
 
-So set `DEPLOY_ENV=local` when running on your own machine (full fallback chain, YouTube fills in whatever Spotify is missing) and `DEPLOY_ENV=vps` when deployed on a server (Spotify preview + local files only — YouTube would just be dead weight there). Practical effect: on a VPS, an artist whose tracks mostly lack Spotify previews will fail more often and shorten the game (falls back to `music/`, and if that's empty too, the round — and eventually the game — ends early). If that happens a lot, drop a handful of mp3s into `music/` as a safety net.
+Spotify's own `preview_url` isn't used: with client credentials it's always empty.
+
+So set `DEPLOY_ENV=local` when running on your own machine (full fallback chain) and `DEPLOY_ENV=vps` when deployed on a server (iTunes/Deezer previews + local files only — YouTube would just be dead weight there).

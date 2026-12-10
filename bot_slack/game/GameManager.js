@@ -34,17 +34,13 @@ function escapeSlackText(text) {
 }
 
 /**
- * Prova a ottenere un estratto audio per una track. Se non c'e' audio ripiega su una
- * canzone locale casuale, ma solo in modalita' "song" fuori dalla sfida del giorno: in
- * "artist" e "year" il file locale non ha ne' artista ne' anno affidabili, e nella
- * daily tutti devono sentire gli stessi brani.
+ * Prova a ottenere l'estratto audio esatto per una track (vedi
+ * YouTubeSearch.createAudioClipSmart).
  * @returns {Promise<{filePath: string, isTemp: boolean, currentSong: Object}|null>}
  */
 async function resolveTrackAudio(track, gameState) {
-    const query = `${track.name} ${track.artists[0].name}`;
-    console.log('[GameManager] Searching for:', query);
     try {
-        const clip = await YouTube.createAudioClipSmart(query);
+        const clip = await YouTube.createAudioClipSmart(track);
         return {
             filePath: clip.filePath,
             isTemp: true,
@@ -52,29 +48,41 @@ async function resolveTrackAudio(track, gameState) {
         };
     } catch (error) {
         console.warn('[GameManager] Estratto non disponibile:', error.message);
-        if (gameState.mode !== 'song' || gameState.fixedOrder) return null;
-
-        const randomSong = localMusic.getRandomSong();
-        if (!randomSong) return null;
-
-        return {
-            filePath: randomSong.filePath,
-            isTemp: false,
-            currentSong: buildQuestion({ name: randomSong.name, artists: [{ name: 'Local' }] }, 'song', 'local'),
-        };
+        return null;
     }
 }
 
+/**
+ * Ultima spiaggia: una canzone locale casuale, ma solo in modalita' "song" fuori
+ * dalla sfida del giorno: in "artist" e "year" il file locale non ha ne' artista ne'
+ * anno affidabili, e nella daily tutti devono sentire gli stessi brani.
+ */
+function localAudio(gameState) {
+    if (gameState.mode !== 'song' || gameState.fixedOrder) return null;
+
+    const randomSong = localMusic.getRandomSong();
+    if (!randomSong) return null;
+
+    return {
+        filePath: randomSong.filePath,
+        isTemp: false,
+        currentSong: buildQuestion({ name: randomSong.name, artists: [{ name: 'Local' }] }, 'song', 'local'),
+    };
+}
+
+// Tracce da provare prima del file locale: senza una preview che corrisponda si passa
+// alla successiva invece di far sentire una canzone diversa.
+const MAX_TRACK_ATTEMPTS = 5;
+
 /** Prova qualche traccia prima di arrendersi: una sola senza audio non blocca la partita. */
 async function nextPlayableAudio(channelId, gameState) {
-    const MAX_TRACK_ATTEMPTS = 3;
     for (let attempt = 0; attempt < MAX_TRACK_ATTEMPTS; attempt++) {
         const track = pickTrack(channelId, gameState);
         if (!track) return null; // sfida del giorno: brani finiti
         const audio = await resolveTrackAudio(track, gameState);
         if (audio) return audio;
     }
-    return null;
+    return localAudio(gameState);
 }
 
 function roundPrompt(mode) {
