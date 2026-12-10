@@ -32,14 +32,21 @@ function normalize(str) {
         .toLowerCase()
         .normalize('NFD').replace(/[̀-ͯ]/g, '')
         .replace(/\(.*\)|\[.*\]/g, '')
-        // stessa regola di cleanTitle, che ha gia' tagliato la risposta dopo il trattino
-        .replace(/[-–—].*/g, '')
+        // stessa regola di cleanTitle: via solo il suffisso " - Remastered"
+        .replace(/\s[-–—]\s.*/, '')
+        // i trattini interni separano parole: "Anti-Hero" -> "anti hero"
+        .replace(/[-–—]/g, ' ')
         .replace(/[‘’´`]/g, "'")
         .replace(/&/g, 'and')
         .replace(/[.,!?;:'"]/g, '')
         .replace(/^the\s+/, '')
         .trim()
         .replace(/\s+/g, ' ');
+}
+
+/** Forma senza spazi: "anti hero" e "antihero" sono la stessa risposta. */
+function compact(str) {
+    return str.replace(/\s+/g, '');
 }
 
 /**
@@ -56,7 +63,9 @@ function isCorrectAnswer(guess, question) {
             : digits === String(question.year).slice(2);
     }
     const expected = normalize(question.answer);
-    return expected.length > 0 && normalize(guess) === expected;
+    if (!expected) return false;
+    const given = normalize(guess);
+    return given === expected || compact(given) === compact(expected);
 }
 
 function maskText(chars, revealed) {

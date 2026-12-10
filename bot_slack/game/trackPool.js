@@ -23,11 +23,13 @@ const recentTitles = new Map();
 /**
  * Ripulisce un titolo da suffissi tipo "- Remastered 2009" o "(Live)": gli hint e i
  * messaggi mostrano il titolo pulito, non il nome grezzo di Spotify.
+ * Spotify separa il suffisso con un trattino tra spazi: solo quello va tagliato, i
+ * trattini interni fanno parte del titolo ("Anti-Hero", "L-O-V-E").
  */
 function cleanTitle(title) {
     return title
         .replace(/\(.*?\)|\[.*?\]/g, '')
-        .replace(/[-–—].*/g, '')
+        .replace(/\s[-–—]\s.*/, '')
         .trim()
         .replace(/\s+/g, ' ');
 }
