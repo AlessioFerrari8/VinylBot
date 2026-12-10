@@ -42,8 +42,16 @@ function cleanupPartial(outPath) {
     fs.unlink(outPath, () => { });
 }
 
+// Download della preview: socket fermo per DOWNLOAD_TIMEOUT_MS, o clip non pronta entro
+// DOWNLOAD_DEADLINE_MS, e' un errore: si passa al brano dopo invece di bloccare il round.
+const DOWNLOAD_TIMEOUT_MS = 5000;
+const DOWNLOAD_DEADLINE_MS = 20_000;
+
 /**
  * Scarica un URL audio e lo taglia/converte in mp3 con ffmpeg, scrivendolo su file.
+ * Su ogni errore (HTTP, download fermo o interrotto, ffmpeg) chiude download e ffmpeg
+ * e cancella il file parziale: prima un download interrotto lasciava ffmpeg ad
+ * aspettare dati per sempre, e uno fermo non finiva mai.
  * @param {string} audioUrl
  * @param {number} durationSecs
  * @returns {Promise<string>} percorso del file mp3 generato
@@ -52,14 +60,36 @@ function downloadToMp3(audioUrl, durationSecs = CLIP_SECONDS) {
     return new Promise((resolve, reject) => {
         const httpModule = audioUrl.startsWith('https') ? https : require('http');
         const outPath = tmpMp3Path();
+        let req = null;
+        let ffmpeg = null;
+        let deadline = null;
+        let settled = false;
 
-        httpModule.get(audioUrl, (response) => {
+        const fail = (err) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(deadline);
+            ffmpeg?.kill('SIGKILL');
+            req?.destroy();
+            cleanupPartial(outPath);
+            reject(err);
+        };
+        const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(deadline);
+            req.destroy(); // con -t ffmpeg finisce prima della preview: il resto non serve
+            resolve(outPath);
+        };
+
+        req = httpModule.get(audioUrl, (response) => {
             if (response.statusCode !== 200) {
-                reject(new Error(`HTTP ${response.statusCode} from audio URL`));
+                response.resume(); // scarta il corpo e libera il socket
+                fail(new Error(`HTTP ${response.statusCode} from audio URL`));
                 return;
             }
 
-            const ffmpeg = spawn(ffmpegPath, [
+            ffmpeg = spawn(ffmpegPath, [
                 '-i', 'pipe:0',
                 '-t', String(durationSecs),
                 '-vn',
@@ -68,30 +98,30 @@ function downloadToMp3(audioUrl, durationSecs = CLIP_SECONDS) {
                 '-y', outPath,
             ], { stdio: ['pipe', 'ignore', 'pipe'] });
 
-            let errorOccurred = false;
+            // stderr va letto: una pipe piena bloccherebbe ffmpeg. Si tiene la coda per l'errore.
+            let stderrTail = '';
+            ffmpeg.stderr.on('data', (chunk) => { stderrTail = (stderrTail + chunk).slice(-300); });
 
-            ffmpeg.on('error', (err) => {
-                errorOccurred = true;
-                cleanupPartial(outPath);
-                reject(new Error(`[ffmpeg] ${err.message}`));
-            });
-
-            ffmpeg.on('exit', (code) => {
-                if (errorOccurred) return;
-                if (code !== 0 && code !== null) {
-                    cleanupPartial(outPath);
-                    reject(new Error(`ffmpeg exit code ${code}`));
-                    return;
-                }
-                resolve(outPath);
+            ffmpeg.on('error', (err) => fail(new Error(`[ffmpeg] ${err.message}`)));
+            ffmpeg.on('exit', (code, signal) => {
+                // code null = ucciso da un segnale: il file e' a meta'
+                if (code === 0) done();
+                else fail(new Error(`ffmpeg exit ${code ?? signal}: ${stderrTail.trim().split(/[\r\n]+/).pop()}`));
             });
 
             response.pipe(ffmpeg.stdin);
-            response.on('error', (err) => { errorOccurred = true; cleanupPartial(outPath); reject(err); });
             ffmpeg.stdin.on('error', () => { });
-        }).on('error', (err) => {
-            reject(new Error(`[Audio Download] ${err.message}`));
+            // download interrotto a meta': pipe() non chiude stdin e ffmpeg aspetterebbe per sempre
+            response.on('error', (err) => fail(err));
+            response.on('close', () => {
+                if (!response.complete) fail(new Error('audio download interrupted'));
+            });
         });
+        req.on('error', (err) => fail(new Error(`[Audio Download] ${err.message}`)));
+        // socket fermo (CDN che non risponde): destroy() fa partire 'error' e fail
+        req.setTimeout(DOWNLOAD_TIMEOUT_MS, () => req.destroy(new Error('download timeout')));
+        // download lento ma mai fermo: il timeout del socket non scatterebbe
+        deadline = setTimeout(() => fail(new Error('audio download took too long')), DOWNLOAD_DEADLINE_MS);
     });
 }
 
@@ -296,4 +326,4 @@ async function createAudioClipSmart(track) {
     throw new Error('Impossibile trovare la canzone su nessuna piattaforma');
 }
 
-module.exports = { createAudioClipSmart, findPreview };
+module.exports = { createAudioClipSmart, findPreview, downloadToMp3 };
