@@ -30,6 +30,32 @@ function claimRound(channelId, round) {
     return true;
 }
 
+/**
+ * Esito del round nella partita in corso: punti e streak di QUESTA partita, per il
+ * riepilogo del Game Over. Solo memoria, niente Firestore.
+ * @param {string|null} winnerId - utente che ha indovinato, null se nessun umano
+ */
+function settleRound(gameState, winnerId, name) {
+    for (const id of gameState.streaks.keys()) {
+        if (id !== winnerId) gameState.streaks.set(id, 0);
+    }
+    if (!winnerId) return;
+    if (name) gameState.names.set(winnerId, name);
+    gameState.scores.set(winnerId, (gameState.scores.get(winnerId) ?? 0) + 1);
+    const streak = (gameState.streaks.get(winnerId) ?? 0) + 1;
+    gameState.streaks.set(winnerId, streak);
+    gameState.bestStreaks.set(winnerId, Math.max(streak, gameState.bestStreaks.get(winnerId) ?? 0));
+}
+
+/**
+ * Hint in monospace: tutte le lettere hanno la stessa larghezza e si contano. Il
+ * mrkdwn di Slack non conosce il backslash-escape che questions.js mette per Discord
+ * ("\_"), quindi qui va tolto; dentro un `code` gli _ non diventano corsivo.
+ */
+function formatHint(hint) {
+    return '`' + String(hint).replace(/\\_/g, '_').replace(/`/g, "'") + '`';
+}
+
 function reveal(question) {
     return question.mode === 'song'
         ? `*${question.title}* by _${question.artist}_`
@@ -59,7 +85,7 @@ function startRound({ client, channelId, gameManager, gameState }) {
             if (round.roundEnded) return;
             client.chat.postMessage({
                 channel: channelId,
-                text: `💡 *Hint ${index + 1}/${hints.length}:* ${hint}`,
+                text: `💡 *Hint ${index + 1}/${hints.length}:* ${formatHint(hint)}`,
             }).catch(err => console.error('[RoundHandler] hint postMessage failed:', err.message));
 
             if (gameState.opponent) {
@@ -80,18 +106,26 @@ function startRound({ client, channelId, gameManager, gameState }) {
             round.hintTimeouts.forEach(clearTimeout);
             activeRounds.delete(channelId);
 
-            for (const userId of round.guessers) {
-                await database.resetStreak(userId, gameState.teamId, { vsAi: Boolean(gameState.opponent) });
+            settleRound(gameState, null);
+
+            // Firestore giu' non deve impedire il passaggio al round dopo
+            try {
+                for (const userId of round.guessers) {
+                    await database.resetStreak(userId, gameState.teamId, { vsAi: Boolean(gameState.opponent) });
+                }
+            } catch (err) {
+                console.error('[RoundHandler] resetStreak failed:', err.message);
             }
 
             await client.chat.postMessage({
                 channel: channelId,
                 text: `Time's up! The ${revealLabel(question)} was ${reveal(question)}`,
-            });
-            await gameManager.nextRound({ client, channelId });
+            }).catch(err => console.error('[RoundHandler] postMessage failed:', err.data?.error || err.message));
         } catch (err) {
             console.error('[RoundHandler] endTimeout failed:', err);
         }
+        await gameManager.nextRound({ client, channelId })
+            .catch(err => console.error('[RoundHandler] nextRound failed:', err));
     }, ROUND_MS);
 
     activeRounds.set(channelId, round);
@@ -105,6 +139,7 @@ async function onAiGuess({ client, channelId, gameManager, gameState, round, que
     if (!isCorrectAnswer(guess, question) || !claimRound(channelId, round)) return;
 
     gameState.aiScore += 1;
+    settleRound(gameState, null);
     await client.chat.postMessage({
         channel: channelId,
         text: `🤖 The AI got it — ${reveal(question)}`,
@@ -142,25 +177,33 @@ async function handleMessage({ client, gameManager, channelId, userId, text }) {
     if (!gameManager.isCorrectGuess(text, channelId)) return;
     if (!claimRound(channelId, round)) return;
 
+    const gameState = gameManager.getGameState(channelId);
+    if (!gameState) return;
+    const question = gameState.currentSong;
+
     try {
-        const gameState = gameManager.getGameState(channelId);
-        if (!gameState) return;
-        const question = gameState.currentSong;
         const name = await names.userName(client, userId);
-        await database.addPoint(userId, gameState.teamId, {
-            name, serverName: await names.teamName(client), vsAi: Boolean(gameState.opponent),
-        });
-        if (gameState.daily) await daily.addDailyPoint(gameState.daily, 'slack', userId, name);
+        settleRound(gameState, userId, name);
         gameState.humanScore += 1;
+        // Firestore giu' non deve bloccare la partita: il punto di questa partita c'e' gia'
+        try {
+            await database.addPoint(userId, gameState.teamId, {
+                name, serverName: await names.teamName(client), vsAi: Boolean(gameState.opponent),
+            });
+            if (gameState.daily) await daily.addDailyPoint(gameState.daily, 'slack', userId, name);
+        } catch (err) {
+            console.error('[RoundHandler] addPoint failed:', err.message);
+        }
 
         await client.chat.postMessage({
             channel: channelId,
             text: `The ${revealLabel(question)} was guessed by <@${userId}> — ${reveal(question)}`,
         });
-        await gameManager.nextRound({ client, channelId });
     } catch (err) {
         console.error('[RoundHandler] correct-answer flow failed:', err);
     }
+    await gameManager.nextRound({ client, channelId })
+        .catch(err => console.error('[RoundHandler] nextRound failed:', err));
 }
 
-module.exports = { startRound, stopRound, handleMessage };
+module.exports = { startRound, stopRound, handleMessage, formatHint };

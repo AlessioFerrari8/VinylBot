@@ -13,6 +13,7 @@ const { App } = require("@slack/bolt");
 const quizCommands = require("./commands/quiz");
 const GameManager = require("./game/GameManager");
 const RoundHandler = require("./game/RoundHandler");
+const { unescapeSlack } = require("./util/slack");
 
 const app = new App({
   token: process.env.SLACK_BOT_TOKEN,
@@ -39,7 +40,7 @@ app.message(async ({ message, client }) => {
     gameManager: GameManager,
     channelId: message.channel,
     userId: message.user,
-    text: message.text || "",
+    text: unescapeSlack(message.text), // "Rock &amp; Roll" -> "Rock & Roll"
   });
 });
 
