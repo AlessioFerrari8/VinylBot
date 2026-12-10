@@ -226,7 +226,15 @@ async function createAudioStreamFromURL(audioUrl, durationSecs = 20) {
 
             response.pipe(ffmpeg.stdin);
 
-            response.on('error', (err) => settleReject(err));
+            // Download interrotto dopo i primi dati (CDN, rete): non e' un errore, ffmpeg
+            // chiude la clip con quello che e' arrivato (vedi 'close' sotto). Prima, se
+            // ffmpeg non aveva ancora scritto niente (server carico), la clip si scartava.
+            // Senza dati invece non c'e' clip: si passa al brano dopo.
+            let received = 0;
+            response.on('data', (chunk) => { received += chunk.length; });
+            response.on('error', (err) => {
+                if (!received) settleReject(err);
+            });
 
             ffmpeg.stdin.on('error', () => { });
 

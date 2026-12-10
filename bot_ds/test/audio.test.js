@@ -45,6 +45,9 @@ const server = http.createServer((req, res) => {
         res.write(part(), () => setTimeout(() => req.socket.destroy(), 200));
     } else if (req.url === '/stall') { // un terzo del file, poi niente, socket aperto
         res.write(part());
+    } else if (req.url === '/empty') { // solo gli header, poi il socket muore
+        res.flushHeaders();
+        setTimeout(() => req.socket.destroy(), 100);
     }
 });
 const listening = FFMPEG && new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -77,6 +80,14 @@ test('download cut mid-clip: the clip ends with what arrived, ffmpeg exits', { s
     ]);
     assert.equal(ended, true, 'the clip ended instead of waiting for data forever');
     assert.ok(bytes > 0);
+    await sleep(300);
+    const children = liveFfmpeg();
+    if (children !== null) assert.equal(children, 0, 'no ffmpeg left');
+});
+
+test('download dropped before any audio: no clip, ffmpeg closed', { skip }, async () => {
+    await listening;
+    await assert.rejects(yt.createAudioStreamFromURL(url('/empty'), 20), /aborted/);
     await sleep(300);
     const children = liveFfmpeg();
     if (children !== null) assert.equal(children, 0, 'no ffmpeg left');
