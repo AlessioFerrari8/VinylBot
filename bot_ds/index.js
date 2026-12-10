@@ -36,14 +36,17 @@ const spotify_redirect = process.env.SPOTIFY_REDIRECT_URI
 // Moduli Discord.js
 const { Client, GatewayIntentBits, Collection, REST, Routes } = require('discord.js')
 
-// Crea il client del bot Discord
+// Crea il client del bot Discord. L'unico intent privilegiato e' MessageContent, per
+// leggere le risposte in chat: va attivato nel Developer Portal, altrimenti Discord
+// rifiuta il login ("Used disallowed intents"). GuildMembers non serve: chi e' in
+// vocale arriva con i voice state, e il backfill dei nomi chiede un membro alla volta
+// via REST (guild.members.fetch(id)), che non richiede l'intent.
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildVoiceStates,  // per entrare in vocale
-    GatewayIntentBits.GuildMembers,
   ]
 });
 
