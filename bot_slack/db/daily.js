@@ -32,6 +32,7 @@ function seededRandom(seed) {
 /** Solo i campi che servono a giocare: il documento resta piccolo. */
 function slim(track) {
     return {
+        id: track.id ?? null, // per il link Spotify nel recap di fine partita
         name: track.name,
         // per la clip esatta: Deezer cerca il brano per ISRC (YouTubeSearch.findPreview)
         isrc: track.external_ids?.isrc ?? track.isrc ?? null,

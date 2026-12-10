@@ -330,6 +330,16 @@ test('record vs AI: result saved for players and workspace, /vinylbot-stats show
     assert.equal(quiz.vsAiText(null), null);
 });
 
+test('daily: saved tracks keep the Spotify id, for the links in the Discord recap', async () => {
+    // la daily e' una sola per i due bot: se la crea Slack, il recap di Discord deve
+    // comunque poter linkare i brani
+    const daily = H.app('db/daily.js');
+    const tracks = await daily.getDailyTracks('2026-01-15');
+    assert.ok(tracks.length >= 3);
+    for (const t of tracks) assert.match(t.id ?? '', /^id_SongNumber\d+$/);
+    assert.deepEqual(H.firestore.docs.get('daily/2026-01-15').tracks.map(t => t.id), tracks.map(t => t.id));
+});
+
 test('record vs AI: a stopped game does not count', async () => {
     const client = H.makeClient();
     const ch = newChannel();
