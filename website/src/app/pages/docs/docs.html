@@ -267,31 +267,51 @@
             <h3 class="mt-8 font-display text-xl font-semibold text-white">1. Clone and install</h3>
             <pre class="mt-3 overflow-x-auto rounded-xl border border-vb-border bg-vb-card p-4 font-mono text-sm leading-relaxed text-white/75">{{ cloneSnippet }}</pre>
 
-            <h3 class="mt-8 font-display text-xl font-semibold text-white">2. Create your <code class="code-chip">.env</code></h3>
-            <pre class="mt-3 overflow-x-auto rounded-xl border border-vb-border bg-vb-card p-4 font-mono text-sm leading-relaxed text-white/75">{{ envSnippet }}</pre>
-
-            <h3 class="mt-8 font-display text-xl font-semibold text-white">3. Spotify OAuth setup</h3>
+            <h3 class="mt-8 font-display text-xl font-semibold text-white">2. Discord application</h3>
             <ul class="mt-3 space-y-2 text-sm leading-relaxed text-white/60">
-              <li>• Go to the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" class="text-vb-purple underline-offset-4 hover:underline">Spotify Developer Dashboard</a></li>
-              <li>• Create or edit your app</li>
-              <li>• Add the Redirect URI: <code class="code-chip">http://localhost:8888/callback</code></li>
-              <li>• Copy the Client ID and Secret into your <code class="code-chip">.env</code></li>
+              <li>• In the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener" class="text-vb-purple underline-offset-4 hover:underline">Discord Developer Portal</a>, create an application with a bot and copy its token and application ID</li>
+              <li>• Under Bot → Privileged Gateway Intents, turn on <code class="code-chip">Message Content Intent</code>: the bot reads the guesses typed in chat, and without it Discord refuses the login. Server Members and Presence aren't needed</li>
+              <li>• Invite the bot with the <code class="code-chip">bot</code> and <code class="code-chip">applications.commands</code> scopes and the permissions listed above</li>
             </ul>
 
-            <h3 class="mt-8 font-display text-xl font-semibold text-white">4. Run locally</h3>
+            <h3 class="mt-8 font-display text-xl font-semibold text-white">3. Firebase key</h3>
+            <p class="mt-3 text-sm leading-relaxed text-white/60">
+              In the Firebase console, open Project settings → Service accounts → Generate new
+              private key. Put the file in <code class="code-chip">bot_ds/</code> and keep the name
+              Firebase gives it (<code class="code-chip">&lt;project&gt;-firebase-adminsdk-&lt;id&gt;.json</code>):
+              the bot finds it by that pattern, and <code class="code-chip">.gitignore</code> keeps it out
+              of git. A key kept somewhere else works too, with
+              <code class="code-chip">GOOGLE_APPLICATION_CREDENTIALS</code> set to its path.
+            </p>
+
+            <h3 class="mt-8 font-display text-xl font-semibold text-white">4. Create your <code class="code-chip">.env</code></h3>
+            <pre class="mt-3 overflow-x-auto rounded-xl border border-vb-border bg-vb-card p-4 font-mono text-sm leading-relaxed text-white/75">{{ envSnippet }}</pre>
+
+            <h3 class="mt-8 font-display text-xl font-semibold text-white">5. Spotify app</h3>
+            <ul class="mt-3 space-y-2 text-sm leading-relaxed text-white/60">
+              <li>• Go to the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" class="text-vb-purple underline-offset-4 hover:underline">Spotify Developer Dashboard</a> and create or edit your app</li>
+              <li>• Copy the Client ID and Secret into your <code class="code-chip">.env</code></li>
+              <li>• Only for <code class="code-chip">/auth</code>: add the Redirect URI <code class="code-chip">http://127.0.0.1:8888/callback</code>. Spotify doesn't accept <code class="code-chip">localhost</code>, and allows plain HTTP only on a loopback IP</li>
+            </ul>
+
+            <h3 class="mt-8 font-display text-xl font-semibold text-white">6. Run locally</h3>
             <pre class="mt-3 overflow-x-auto rounded-xl border border-vb-border bg-vb-card p-4 font-mono text-sm leading-relaxed text-white/75">{{ runSnippet }}</pre>
 
             <h3 class="mt-10 font-display text-xl font-semibold text-white">Docker Compose</h3>
             <p class="mt-2 text-sm leading-relaxed text-white/55">
-              Same <code class="code-chip">.env</code> as above, no Node.js needed on the
-              host. Port 8888 is published on every IPv4 interface, so keep it behind a
-              firewall or a reverse proxy.
+              Same <code class="code-chip">.env</code> as above, no Node.js needed on the host.
+              <code class="code-chip">FIREBASE_CREDENTIALS</code> is required here: the key file
+              never goes into the image. Port 8888 is published on every IPv4 interface, so keep
+              it behind a firewall or a reverse proxy.
             </p>
             <pre class="mt-3 overflow-x-auto rounded-xl border border-vb-border bg-vb-card p-4 font-mono text-sm leading-relaxed text-white/75">{{ dockerSnippet }}</pre>
 
-            <h3 class="mt-10 font-display text-xl font-semibold text-white">ngrok for HTTPS (only for /auth)</h3>
+            <h3 class="mt-10 font-display text-xl font-semibold text-white">HTTPS for /auth on a shared bot</h3>
             <p class="mt-2 text-sm leading-relaxed text-white/55">
-              To test the Spotify OAuth callback with HTTPS locally:
+              With <code class="code-chip">127.0.0.1</code> in the redirect URI, only someone on the
+              machine running the bot can finish <code class="code-chip">/auth</code>: Spotify sends the
+              browser back to that address. If other people will link their Spotify, the callback
+              needs a public HTTPS address, such as a domain in front of port 8888 or a tunnel:
             </p>
             <pre class="mt-3 overflow-x-auto rounded-xl border border-vb-border bg-vb-card p-4 font-mono text-sm leading-relaxed text-white/75">{{ ngrokSnippet }}</pre>
 
@@ -301,9 +321,11 @@
               <code class="code-chip">chat:write</code>, <code class="code-chip">commands</code>,
               <code class="code-chip">files:write</code>, <code class="code-chip">channels:history</code>,
               <code class="code-chip">users:read</code> and <code class="code-chip">team:read</code> scopes,
-              an app-level token with <code class="code-chip">connections:write</code>, and the 9
+              the <code class="code-chip">message.channels</code> bot event (that's how it reads the
+              guesses), an app-level token with <code class="code-chip">connections:write</code>, and the 9
               slash commands from the table above. Spotify only needs the client ID and secret,
-              no redirect URI. The full list, private channels included, is in
+              no redirect URI, and the Firebase key is the same as the Discord bot's. The full list,
+              private channels included, is in
               <a href="https://github.com/AlessioFerrari8/VinylBot/tree/main/bot_slack" target="_blank" rel="noopener" class="text-vb-slack underline-offset-4 hover:underline">bot_slack/README.md</a>.
             </p>
             <pre class="mt-3 overflow-x-auto rounded-xl border border-vb-border bg-vb-card p-4 font-mono text-sm leading-relaxed text-white/75">{{ slackSnippet }}</pre>

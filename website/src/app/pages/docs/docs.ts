@@ -26,12 +26,12 @@ export class Docs {
     { cmd: '/quiz_start [artist] [genre] [decade] [mode] [opponent]', desc: 'Start a game on one artist, or a genre and/or decade. Guess the title, the artist or the year, optionally against an AI' },
     { cmd: '/daily', desc: "Today's challenge: the same 5 songs on every server, once a day" },
     { cmd: '/replay', desc: 'Play the current clip again (once per round)' },
-    { cmd: '/card', desc: 'Get the link to your player card' },
-    { cmd: '/quiz_skip', desc: 'Skip to the next song in the game' },
-    { cmd: '/quiz_stop', desc: 'Stop the current game session' },
-    { cmd: '/leaderboard [global] [web]', desc: 'Server rankings with badges (web links the page on this site)' },
+    { cmd: '/card', desc: 'Get the link to your player card. Pasted in a channel, it unfurls as an image' },
+    { cmd: '/quiz_skip', desc: "Skip the current round, from the game's text channel. \"Round already over.\" means someone guessed it first" },
+    { cmd: '/quiz_stop', desc: 'Stop the current game' },
+    { cmd: '/leaderboard [global] [web]', desc: "This server's top 10 with badges. global: all servers together. web: the link to this server's page on this site" },
     { cmd: '/stats', desc: 'Show your stats, streaks and record against the AI' },
-    { cmd: '/streak', desc: 'Show your current win streak' },
+    { cmd: '/streak', desc: 'Show your current and best win streak' },
   ];
 
   readonly spotifyCommands = [
@@ -50,9 +50,9 @@ export class Docs {
     { cmd: '/vinylbot-quiz_start [artist] [options]', desc: 'Start a game. Options: genre:"indie rock" decade:1990 mode:song|artist|year opponent:easy|medium|hard' },
     { cmd: '/vinylbot-daily', desc: "Today's challenge: the same 5 songs everywhere, once a day per workspace" },
     { cmd: '/vinylbot-card', desc: 'Get the link to your player card' },
-    { cmd: '/vinylbot-quiz_skip', desc: 'Skip to the next round' },
+    { cmd: '/vinylbot-quiz_skip', desc: 'Skip the current round and reveal the song. "Round already over." means someone guessed it first' },
     { cmd: '/vinylbot-quiz_stop', desc: 'Stop the current game' },
-    { cmd: '/vinylbot-leaderboard [global]', desc: 'Workspace leaderboard with badges (add global to aggregate across workspaces)' },
+    { cmd: '/vinylbot-leaderboard [global|web]', desc: "This workspace's top 10 with badges. global: all workspaces together. web: the link to this workspace's page on this site" },
     { cmd: '/vinylbot-stats', desc: 'Show your stats, streak and record against the AI' },
     { cmd: '/vinylbot-streak', desc: 'Show your current and best streak' },
     { cmd: '/vinylbot-ping', desc: 'Check if the bot is alive' },
@@ -64,10 +64,10 @@ export class Docs {
     'Authorize the app on Spotify',
     'Spotify redirects back to the bot with an auth code',
     'The bot exchanges it for access & refresh tokens',
-    'The tokens stay on the bot and are refreshed automatically; /logout deletes them',
+    "The bot saves the tokens in its Firestore and refreshes them; /logout deletes them",
   ];
 
-  readonly permissions = ['Send Messages', 'Read Message History', 'Speak', 'Connect (voice channels)'];
+  readonly permissions = ['View Channels', 'Send Messages', 'Read Message History', 'Connect (voice channels)', 'Speak'];
 
   readonly cloneSnippet = `git clone https://github.com/AlessioFerrari8/VinylBot.git
 cd VinylBot/bot_ds && npm install
@@ -76,15 +76,18 @@ cp .env.example .env`;
   readonly envSnippet = `# Discord
 DISCORD_TOKEN=your_discord_token
 DISCORD_CLIENT_ID=your_client_id
+# GUILD_ID=your_test_server_id   # testing only: commands show up in that server at once
 
 # Spotify
 SPOTIFY_CLIENT_ID=your_spotify_id
 SPOTIFY_CLIENT_SECRET=your_spotify_secret
-SPOTIFY_REDIRECT_URI=http://localhost:8888/callback
+SPOTIFY_REDIRECT_URI=http://127.0.0.1:8888/callback   # only for /auth
 
-# Firebase (required): the service account JSON on one line.
-# Running with npm you can drop the JSON file in bot_ds/ instead.
-FIREBASE_CREDENTIALS={"type":"service_account",...}
+# Firebase: with npm start, the key file in bot_ds/ is enough.
+# In Docker it's required, as one line of JSON:
+# FIREBASE_CREDENTIALS={"type":"service_account",...}
+# A key file kept somewhere else:
+# GOOGLE_APPLICATION_CREDENTIALS=/path/to/key.json
 
 # Server
 PORT=8888
@@ -98,17 +101,17 @@ AI_MODEL=openai/gpt-4o-mini`;
 
   readonly runSnippet = `npm start`;
 
-  readonly dockerSnippet = `# build and run (FIREBASE_CREDENTIALS must be in .env)
-cd bot_ds && docker compose up -d
+  readonly dockerSnippet = `# from VinylBot/bot_ds, once: the Firebase key as one line of JSON
+echo "FIREBASE_CREDENTIALS=$(jq -c . ./*-firebase-adminsdk-*.json)" >> .env
 
-# view logs
+# build and start, again after every git pull
+docker compose up -d --build
+
+# logs
 docker compose logs -f vinylbot
 
-# stop the bot
-docker compose down
-
-# rebuild after code changes
-docker compose up -d --build`;
+# stop
+docker compose down`;
 
   readonly slackSnippet = `cd VinylBot/bot_slack && npm install
 cp .env.example .env
@@ -118,39 +121,40 @@ SLACK_BOT_TOKEN=xoxb-...
 SLACK_APP_TOKEN=xapp-...
 SPOTIFY_CLIENT_ID=your_spotify_id
 SPOTIFY_CLIENT_SECRET=your_spotify_secret
-FIREBASE_CREDENTIALS={"type":"service_account",...}
 PORT=8889
 DEPLOY_ENV=local
+# Firebase: the same key as the Discord bot, as a file in bot_slack/
+# or, in Docker, FIREBASE_CREDENTIALS={"type":"service_account",...}
 
 # run it
 npm start
 # or with Docker
-docker compose up -d`;
+docker compose up -d --build`;
 
-  readonly ngrokSnippet = `# start a tunnel
+  readonly ngrokSnippet = `# a public HTTPS address for port 8888
 ngrok http 8888
-# Forwarding: https://abc123.ngrok.io -> http://localhost:8888
+# Forwarding: https://abc123.ngrok-free.app -> http://localhost:8888
 
 # update .env
-SPOTIFY_REDIRECT_URI=https://abc123.ngrok.io/callback
+SPOTIFY_REDIRECT_URI=https://abc123.ngrok-free.app/callback
 
-# add the same URL to the Spotify Developer Dashboard, then restart the bot`;
+# add the same URL in the Spotify Developer Dashboard, then restart the bot`;
 
   readonly troubleshooting = [
     {
       title: "Bot won't start",
       items: [
         'Check DISCORD_TOKEN in your .env',
-        'Verify your Node.js version (22+)',
-        'Run npm install again',
+        '"Used disallowed intents": turn on Message Content Intent in the Developer Portal, under Bot',
+        'Verify your Node.js version (22+) and run npm install again',
       ],
     },
     {
       title: '/auth not working',
       items: [
-        'Ensure SPOTIFY_REDIRECT_URI matches the Spotify Developer Dashboard exactly',
-        'Use HTTPS in production',
-        'Check your Spotify app settings under "Redirect URIs"',
+        'SPOTIFY_REDIRECT_URI must match one of the Redirect URIs in the Spotify Developer Dashboard exactly',
+        'Spotify refuses localhost: use http://127.0.0.1:8888/callback on your machine',
+        'Anywhere else the redirect URI has to be HTTPS',
       ],
     },
     {
@@ -172,8 +176,9 @@ SPOTIFY_REDIRECT_URI=https://abc123.ngrok.io/callback
     {
       title: 'Firestore connection issues',
       items: [
-        'The bot stops at startup without FIREBASE_CREDENTIALS or the service account JSON',
+        'The bot stops at startup when it finds no key: FIREBASE_CREDENTIALS, GOOGLE_APPLICATION_CREDENTIALS or the *-firebase-adminsdk-*.json file in its folder',
         'FIREBASE_CREDENTIALS must be the compact JSON on a single line',
+        'Two key files in the folder: delete the old one, or point GOOGLE_APPLICATION_CREDENTIALS to the right one',
         'Check that Firestore is enabled in your Firebase project',
       ],
     },
