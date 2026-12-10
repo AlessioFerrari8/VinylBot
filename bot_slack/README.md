@@ -24,7 +24,7 @@ Live health check: [vinylbot-slack.alessio.hackclub.app/health](https://vinylbot
 | `/vinylbot-quiz_skip` | Skip to the next round (reveals the song) |
 | `/vinylbot-quiz_stop` | Stop the current game |
 | `/vinylbot-leaderboard [global\|web]` | Workspace top 10 (`global` aggregates across workspaces, `web` gives the link to the full leaderboard on the website). Uses names, no @-mentions |
-| `/vinylbot-stats` | Your points, badge, rank and streak |
+| `/vinylbot-stats` | Your points, badge, rank, streak and record against the AI |
 | `/vinylbot-streak` | Your current and best streak |
 | `/vinylbot-ping` | Check if the bot is alive |
 
@@ -54,6 +54,12 @@ Also drop the Firebase service-account JSON in this folder — the same file `bo
 ```bash
 npm run dev
 ```
+
+```bash
+npm test
+```
+
+Runs the tests (`node:test`, in `test/`): Slack, Firestore, audio, Spotify and the AI are all stubbed and time runs 100× faster, so no tokens and no network are needed.
 
 ### `.env`
 
@@ -116,6 +122,7 @@ Check it's actually up: `ssh alessio@hackclub.app "docker logs vinylbot-slack --
 
 - `message.channels` only covers **public** channels; a **private** channel needs `message.groups` instead (Slack's two event types don't overlap — a game started in a private channel gets zero guess events without it, and the round will just keep timing out with no visible error). Add both if you're not sure where people will play.
 - `message.channels` delivers messages from **every public channel in the workspace**, not just the ones the bot was invited to — that's how that event works on Slack, not something you can scope down from the app config. The bot still needs `/invite @VinylBot` in a channel to *post* there (start a game), but once a round is running it'll see the guess regardless of membership. The code filters by channel on every message (a cheap Map lookup) and only acts if that channel has an active round — nothing is logged or stored for channels without a game running.
+- When a game against the AI ends, everyone who typed in it gets a win, loss or draw for that difficulty (`record` in `slack_scores_vs_ai`), and the workspace gets one in `vs_ai_records`. `/vinylbot-stats`, the player card and the workspace page on the site show them; a stopped game doesn't count.
 - Personal Spotify playback control (`/play`, `/pause`, `/auth`, …) isn't implemented here — this is the guessing-game bot only.
 
 ### Where the audio clip comes from — `DEPLOY_ENV=local` vs `vps`

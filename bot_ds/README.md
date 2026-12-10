@@ -11,6 +11,7 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 - `/quiz_start` builds a pool of songs (one artist, or a genre and/or decade), joins your voice channel and plays a ~20s preview of that exact song. Two games in a row on the same server don't repeat songs.
 - Type the answer in chat. First correct guess wins the point (and streak), then the next round starts. Hints arrive at 16, 22 and 26 seconds of a 30-second round. 10 rounds per game, then the game recap: this game's podium (points and best streak) and the songs played, with Spotify links.
 - No Spotify login needed to play: the quiz only uses Spotify's app-level search.
+- Before joining, the bot checks that it can connect and speak in your voice channel and that the channel isn't full; if not, it tells you why (only you see it). A game stops by itself if the bot loses the voice connection for more than 5 seconds, or if nobody is left in the voice channel for a minute.
 - Separately, `/auth` links your own Spotify account so you can control your personal playback from Discord (`/play`, `/pause`, `/resume`, `/skip`, `/previous`, `/volume`, `/nowplaying`) — unrelated to the quiz game, no auth needed just to play.
 
 ## Commands
@@ -26,7 +27,7 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 | `/quiz_stop` | Stop the current game |
 | `/leaderboard [global] [web]` | Server leaderboard (`global` aggregates across servers, `web` links the page on the site) |
 | `/card` | Link to your player card (it unfurls as an image when pasted) |
-| `/stats` | Your points, badge, rank and streak |
+| `/stats` | Your points, badge, rank, streak and record against the AI |
 | `/streak` | Your current and best streak |
 
 ### Spotify (personal playback control)
@@ -66,6 +67,12 @@ npm run dev
 ```
 
 Server (Spotify OAuth callback + `/health`) starts on `http://localhost:8888`.
+
+```bash
+npm test
+```
+
+Runs the tests (`node:test`, in `test/`): Discord, voice, Firestore, audio, Spotify and the AI are all stubbed and time runs 100× faster, so no tokens and no network are needed (only the card image test tries Google Fonts, and passes without it).
 
 ### `.env`
 
@@ -150,7 +157,7 @@ So use `DEPLOY_ENV=local` on your own machine (full fallback chain) and `DEPLOY_
 
 ### Scores and leaderboard
 
-Points/streaks are stored per-server in Firestore (`${guildId}_${userId}`). A streak counts consecutive rounds won: it resets for everyone who typed in the game when someone else takes the round, or when time runs out. `/leaderboard` shows the top 10 of the current server by default; pass the `global` option to aggregate across every server the bot is in. Games against the AI go to a separate collection (`scores_vs_ai`) so they don't mix with the human rankings.
+Points/streaks are stored per-server in Firestore (`${guildId}_${userId}`). A streak counts consecutive rounds won: it resets for everyone who typed in the game when someone else takes the round, or when time runs out. `/leaderboard` shows the top 10 of the current server by default; pass the `global` option to aggregate across every server the bot is in. Games against the AI go to a separate collection (`scores_vs_ai`) so they don't mix with the human rankings. When a game against the AI ends, everyone who typed in it gets a win, loss or draw for that difficulty (`record` in `scores_vs_ai`), and the server gets one in `vs_ai_records`: `/stats`, the player card and the server page show them. A stopped game doesn't count.
 
 ### Endpoints for the website
 
@@ -159,13 +166,15 @@ The Express server that handles the Spotify callback also serves the site's data
 | Route | What |
 |---|---|
 | `GET /api/leaderboard?platform=discord\|slack&period=all\|month\|week` | Global leaderboard |
-| `GET /api/servers/:platform/:id` | One server's leaderboard |
-| `GET /api/cards/:id` | A player card (by its random id) |
+| `GET /api/servers/:platform/:id` | One server's leaderboard and its record against the AI |
+| `GET /api/cards/:id` | A player card (by its random id), with the record against the AI |
 | `GET /api/daily/:date` | Daily challenge results |
 | `GET /c/:id` | Share page with Open Graph tags, redirects people to the card on the site |
 | `GET /og/:id.png` | The 1200×630 card image |
 
 Only names, points and badges go out: no user ids, no play times. Cards have no search, you need the link.
+
+The card image uses Space Grotesk (latin and latin-ext, bundled). Names in other scripts (Japanese, Cyrillic, Arabic…) get a Noto Sans font from Google Fonts, cut down to just those characters, so the server needs outbound HTTPS to `fonts.googleapis.com` and `fonts.gstatic.com`; without it those characters show as boxes. Emoji are removed from the name.
 
 ### Genres
 
@@ -180,7 +189,7 @@ Spotify's track search with a `genre:` filter returns mostly unknown songs, so a
 
 ### Known limitations
 
-- No automated tests or linter — plain `npm start` / `npm run dev`.
+- No linter. The tests cover the game flow with stubs, not a real Discord server.
 - A single user can technically "cheat" by playing solo with nobody competing — a game-design question, not a bug, left as-is for now.
 
 ## License
