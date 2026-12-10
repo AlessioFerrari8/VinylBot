@@ -18,38 +18,67 @@
       </span>
     </a>
 
-    <!-- center links -->
-    <div class="hidden items-center gap-8 md:flex">
-      <a routerLink="/" fragment="features"
-        class="text-sm font-medium text-white/60 transition-colors hover:text-white">Features</a>
-      <a routerLink="/" fragment="platforms"
-        class="text-sm font-medium text-white/60 transition-colors hover:text-white">Platforms</a>
-      <a routerLink="/leaderboard"
-        class="text-sm font-medium text-white/60 transition-colors hover:text-white">Leaderboard</a>
-      <a routerLink="/daily"
-        class="text-sm font-medium text-white/60 transition-colors hover:text-white">Daily</a>
-      <a routerLink="/docs"
-        class="text-sm font-medium text-white/60 transition-colors hover:text-white">Documentation</a>
-      <a href="https://github.com/AlessioFerrari8/VinylBot" target="_blank" rel="noopener"
+    <!-- link centrali: da lg in su, sotto stanno nel menu -->
+    <div class="hidden items-center gap-8 lg:flex">
+      @for (l of links; track l.label) {
+        <a [routerLink]="l.path" [fragment]="l.fragment"
+          class="text-sm font-medium text-white/60 transition-colors hover:text-white">{{ l.label }}</a>
+      }
+      <a [href]="github" target="_blank" rel="noopener"
         class="flex items-center gap-1.5 text-sm font-medium text-white/60 transition-colors hover:text-white">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" class="h-4 w-4">
-          <path
-            d="M12 .5C5.37.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.05-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.34-5.47-5.95 0-1.31.47-2.39 1.24-3.23-.12-.31-.54-1.53.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.18.77.84 1.24 1.92 1.24 3.23 0 4.62-2.81 5.64-5.49 5.94.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.22.7.83.58A12.01 12.01 0 0 0 24 12.5C24 5.87 18.63.5 12 .5Z" />
+          <path d="M12 .5C5.37.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.05-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.34-5.47-5.95 0-1.31.47-2.39 1.24-3.23-.12-.31-.54-1.53.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.18.77.84 1.24 1.92 1.24 3.23 0 4.62-2.81 5.64-5.49 5.94.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.22.7.83.58A12.01 12.01 0 0 0 24 12.5C24 5.87 18.63.5 12 .5Z" />
         </svg>
         GitHub
       </a>
     </div>
 
-    <!-- CTAs -->
     <div class="flex items-center gap-2.5">
-      <a [href]="discordInviteUrl" target="_blank" rel="noopener"
-        class="hidden rounded-xl bg-vb-discord px-3.5 py-2 text-sm font-semibold text-white shadow-lg shadow-vb-discord/25 transition-transform hover:-translate-y-0.5 sm:block cursor-pointer">
-        Download Discord
+      <a [href]="slackChannel" target="_blank" rel="noopener"
+        class="hidden rounded-xl bg-vb-slack px-3.5 py-2 text-sm font-semibold text-white shadow-lg shadow-vb-slack/25 transition-transform hover:-translate-y-0.5 xl:block">
+        Play on Hack Club Slack
       </a>
-      <a [href]="slackInviteUrl"
-        class="rounded-xl bg-vb-slack px-3.5 py-2 text-sm font-semibold text-white shadow-lg shadow-vb-slack/25 transition-transform hover:-translate-y-0.5 cursor-pointer">
-        Download Slack
+      <a [href]="discordInvite" target="_blank" rel="noopener"
+        class="rounded-xl bg-vb-discord px-3.5 py-2 text-sm font-semibold text-white shadow-lg shadow-vb-discord/25 transition-transform hover:-translate-y-0.5">
+        Add to Discord
       </a>
+      <button type="button" (click)="menuOpen.set(!menuOpen())"
+        [attr.aria-expanded]="menuOpen()" aria-controls="mobile-menu"
+        class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-vb-border text-white/70 transition-colors hover:text-white lg:hidden">
+        <span class="sr-only">Menu</span>
+        @if (menuOpen()) {
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-5 w-5"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        } @else {
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-5 w-5"><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></svg>
+        }
+      </button>
     </div>
   </nav>
+
+  <!-- menu sotto lg: tutti i link, si chiude scegliendone uno o con Esc -->
+  <div id="mobile-menu" [hidden]="!menuOpen()"
+    class="mx-auto mt-2 max-w-7xl rounded-2xl border border-vb-border bg-vb-card/95 p-2 backdrop-blur-xl lg:hidden">
+    <ul>
+      @for (l of links; track l.label) {
+        <li>
+          <a [routerLink]="l.path" [fragment]="l.fragment" (click)="menuOpen.set(false)"
+            class="block rounded-xl px-4 py-3 text-base font-medium text-white/75 hover:bg-white/[0.05] hover:text-white">{{ l.label }}</a>
+        </li>
+      }
+      <li>
+        <a [href]="github" target="_blank" rel="noopener" (click)="menuOpen.set(false)"
+          class="block rounded-xl px-4 py-3 text-base font-medium text-white/75 hover:bg-white/[0.05] hover:text-white">GitHub</a>
+      </li>
+      <li>
+        <a [href]="slackChannel" target="_blank" rel="noopener" (click)="menuOpen.set(false)"
+          class="block rounded-xl px-4 py-3 text-base font-medium text-vb-slack hover:bg-white/[0.05]">Play on Hack Club Slack</a>
+      </li>
+      @if (discordServer) {
+        <li>
+          <a [href]="discordServer" target="_blank" rel="noopener" (click)="menuOpen.set(false)"
+            class="block rounded-xl px-4 py-3 text-base font-medium text-vb-discord hover:bg-white/[0.05]">Play on our Discord</a>
+        </li>
+      }
+    </ul>
+  </div>
 </header>
