@@ -79,22 +79,15 @@ AI_MODEL=openai/gpt-4o-mini
 # GOOGLE_APPLICATION_CREDENTIALS=/path/to/key.json   # a key file outside this folder
 ```
 
-### Docker
+### Deploy
 
-```bash
-echo "FIREBASE_CREDENTIALS=$(jq -c . ./*-firebase-adminsdk-*.json)" >> .env   # the key on one line
-docker compose up -d --build
-```
-
-The image runs as the unprivileged `node` user and never contains secrets (`.env` and the Firebase JSON are excluded by `.dockerignore`): Firebase credentials come from `FIREBASE_CREDENTIALS` in `.env`. The port is published on every IPv4 interface (`0.0.0.0:8889`): on the Nest the HTTPS ingress reaches the VM from another address, not through localhost, so a `127.0.0.1` binding would leave the domain answering 502. Who can connect is up to the firewall (see below). A healthcheck hits `/health` every 30s.
-
-### Deploying on the Nest
-
-On the VPS, from the repo folder:
+The bot runs with Docker Compose on the Nest VPS, and that's the only deploy flow. From the repo folder on the VPS:
 
 ```bash
 git pull
 cd bot_slack
+# once: the Firebase key as one line of JSON (the glob must match one file only)
+echo "FIREBASE_CREDENTIALS=$(jq -c . ./*-firebase-adminsdk-*.json)" >> .env
 docker compose up -d --build
 docker compose ps                 # the container turns "healthy" within a minute
 docker compose logs --tail 30     # look for "Now connected to Slack"
@@ -102,9 +95,9 @@ docker compose logs --tail 30     # look for "Now connected to Slack"
 
 Then, from your own machine, `curl -s https://vinylbot-slack.alessio.hackclub.app/health` should answer `{"status":"online",...}`.
 
-The domain's target port (Nest panel → Domains) also needs a rule for the ingress IP in `/usr/local/sbin/docker-firewall.sh`, and the script has to be run again after every edit: without it the container is up and healthy but the domain doesn't answer.
+The image runs as the unprivileged `node` user and never contains secrets (`.env` and the Firebase JSON are excluded by `.dockerignore`): Firebase credentials come from `FIREBASE_CREDENTIALS` in `.env`. A healthcheck hits `/health` every 30s.
 
-If the VPS runs out of memory while building, build on your machine and move the image: `docker compose build && docker save bot_slack-vinylbot | gzip | ssh alessio@hackclub.app 'gunzip | docker load'`, then `docker compose up -d` without `--build` on the VPS. Compose names the image after the folder and the service, so the folder has to be called `bot_slack` on both sides.
+The port is published on every IPv4 interface (`0.0.0.0:8889`), not only on `127.0.0.1`: the Nest's HTTPS ingress reaches the VM from another address, so a localhost binding would leave the domain answering 502. Who can connect is up to the firewall: the domain's target port (Nest panel → Domains) needs a rule for the ingress IP in `/usr/local/sbin/docker-firewall.sh`, and the script has to be run again after every edit. Without it the container is up and healthy but the domain doesn't answer.
 
 ## Notes
 
