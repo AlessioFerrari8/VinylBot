@@ -7,7 +7,7 @@
 const database = require('../db/firestore');
 const daily = require('../db/daily');
 const GameManager = require('../game/GameManager');
-const { GENRES, DECADES, validateSource } = require('../game/trackPool');
+const { GENRES, DECADES, validateSource, isRateLimit, loadErrorMessage } = require('../game/trackPool');
 const { unescapeSlack, reply, errorText, isNotInChannel } = require('../util/slack');
 
 const { escapeSlackText } = GameManager;
@@ -287,7 +287,8 @@ function register(app) {
         } catch (err) {
             console.error('[vinylbot-daily]', err);
             if (claimed) await daily.releaseDailyPlay(date, 'slack', teamId).catch(() => {});
-            await reply(respond, errorText(err, "Couldn't start today's challenge."));
+            // il primo che chiede la daily del giorno la crea da Spotify
+            await reply(respond, isRateLimit(err) ? loadErrorMessage(err) : errorText(err, "Couldn't start today's challenge."));
         }
     });
 }

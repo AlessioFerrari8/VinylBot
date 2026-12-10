@@ -8,7 +8,7 @@ const database = require('../db/firestore');
 const GameManager = require('../game/GameManager');
 const { buildLeaderboardCard, buildStatsCard, buildStreakCard } = require('../game/statsUI');
 const daily = require('../db/daily');
-const { GENRES, DECADES } = require('../game/trackPool');
+const { GENRES, DECADES, isRateLimit, loadErrorMessage } = require('../game/trackPool');
 
 const SITE_URL = process.env.SITE_URL || 'https://vinylbot.alessio.hackclub.app';
 const PUBLIC_URL = process.env.PUBLIC_URL || 'https://vinylbot-ds.alessio.hackclub.app';
@@ -331,7 +331,8 @@ const commands = [
             } catch (error) {
                 console.error('[daily]', error);
                 if (claimed) await daily.releaseDailyPlay(date, 'discord', interaction.guildId).catch(() => {});
-                await interaction.editReply("Couldn't start today's challenge.");
+                // il primo che chiede la daily del giorno la crea da Spotify
+                await interaction.editReply(isRateLimit(error) ? loadErrorMessage(error) : "Couldn't start today's challenge.");
             }
         }
     },

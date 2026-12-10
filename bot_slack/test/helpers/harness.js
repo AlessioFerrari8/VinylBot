@@ -61,12 +61,23 @@ const tr = (name, artist = 'Artist', date = '1990-01-01') => ({
     artists: [{ id: 'a_' + artist, name: artist }], album: { release_date: date, album_type: 'album' },
 });
 const pool = Array.from({ length: 30 }, (_, i) => tr(`Song Number ${i}`, `Artist ${i % 7}`, `${1975 + i}-05-01`));
-const spotify = { poolDelay: 0, artistMissing: false };
+// error: errore da lanciare a ogni ricerca (es. il rate limit), calls: ricerche fatte
+const spotify = { poolDelay: 0, artistMissing: false, error: null, calls: 0 };
 const spotifyStub = {
-    async searchArtist(name) { return spotify.artistMissing ? null : { id: 'a_x', name }; },
+    async searchArtist(name) {
+        spotify.calls += 1;
+        if (spotify.error) throw spotify.error;
+        return spotify.artistMissing ? null : { id: 'a_x', name };
+    },
     async getArtistTracks() { if (spotify.poolDelay) await wait(spotify.poolDelay); return pool; },
     async getArtistAlbumTracks() { return []; },
-    async getTracksByFilter() { if (spotify.poolDelay) await wait(spotify.poolDelay); return pool; },
+    async getTracksByFilter() {
+        spotify.calls += 1;
+        if (spotify.error) throw spotify.error;
+        if (spotify.poolDelay) await wait(spotify.poolDelay);
+        return pool;
+    },
+    isRateLimited: () => spotify.error?.code === 'SPOTIFY_RATE_LIMITED',
 };
 
 // l'AI risponde quello che decide il test: (question, hintIndex) => string|null

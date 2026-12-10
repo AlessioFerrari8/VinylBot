@@ -8,7 +8,8 @@ const GM = H.app('game/GameManager.js');
 const RH = H.app('game/RoundHandler.js');
 const quiz = H.app('commands/quiz.js');
 const { unescapeSlack, INVITE_TEXT } = H.app('util/slack.js');
-const { cleanTitle } = H.app('game/trackPool.js');
+const trackPool = H.app('game/trackPool.js');
+const { cleanTitle } = trackPool;
 const { buildQuestion, buildHints, isCorrectAnswer } = H.app('game/questions.js');
 
 const bolt = H.makeApp();
@@ -27,8 +28,37 @@ afterEach(() => {
     H.audio.fail = () => false;
     H.spotify.poolDelay = 0;
     H.spotify.artistMissing = false;
+    H.spotify.error = null;
     H.firestore.state.failWrites = false;
     H.ai.answer = () => null;
+    trackPool.clearPoolCache(); // ogni test parte senza pool in cache
+});
+
+test('rate limit: Spotify blocking the bot is said, not "Artist not found"; cached pools still play', async () => {
+    const client = H.makeClient();
+    const ch = newChannel();
+    // Queen gia' giocato: la pool resta in cache
+    await startGame(client, ch);
+    GM.stopGame(ch);
+    const calls = H.spotify.calls;
+    assert.equal(await startGame(client, ch, { source: { artist: ' queen' } }), true);
+    assert.equal(H.spotify.calls, calls, 'second game served from the cache');
+    GM.stopGame(ch);
+
+    H.spotify.error = Object.assign(new Error('rate limited'), {
+        code: 'SPOTIFY_RATE_LIMITED', retryAt: Date.now() + 18 * 3600_000,
+    });
+    assert.equal(await startGame(client, ch), true, 'cached pool plays while Spotify is blocked');
+    GM.stopGame(ch);
+
+    const responses = await bolt.run('/vinylbot-quiz_start', { client, channelId: ch, text: 'Coldplay' });
+    const said = [...responses, ...client.posts].join('\n');
+    assert.match(said, /Spotify is rate limiting VinylBot right now, try again in about 18 hours/);
+    assert.doesNotMatch(said, /Artist not found/);
+    assert.equal(GM.isGameActive(ch), false);
+
+    const daily = await bolt.run('/vinylbot-daily', { client, channelId: ch });
+    assert.match([...daily, ...client.posts].join('\n'), /rate limiting VinylBot/);
 });
 
 test('escaping: user text never becomes a Slack mention', async () => {

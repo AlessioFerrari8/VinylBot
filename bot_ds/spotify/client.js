@@ -316,35 +316,110 @@ async function nowPlaying(userId) {
     }}; 
 }
 
+// Da qui in poi: le chiamate del quiz, con il token dell'app. Stessa parte in
+// bot_slack/spotify/client.js.
+
+// Quanto aspettare Spotify: la libreria non mette un tetto, e una connessione appesa
+// terrebbe fermo /quiz_start finche' l'interazione non scade.
+const CALL_TIMEOUT_MS = 10_000;
+
+// Codice degli errori di rate limit (trackPool lo usa per il messaggio all'utente).
+const RATE_LIMITED = 'SPOTIFY_RATE_LIMITED';
+// Retry-After assente o illeggibile: si aspetta un minuto.
+const DEFAULT_RETRY_MS = 60_000;
+
+// Fino a quando Spotify ha chiesto di non chiamarlo (429 + Retry-After). Con la quota
+// dell'app esaurita il Retry-After arriva a 18 ore, e ogni /quiz_start fa 10-35
+// chiamate: ripeterle durante il blocco non serve, e si allungherebbe l'attesa.
+let rateLimitedUntil = 0;
+
+/** Errore delle chiamate fermate dal rate limit: retryAt dice da quando riprovare. */
+class SpotifyRateLimitError extends Error {
+    constructor(retryAt) {
+        super(`Spotify rate limit: no requests until ${new Date(retryAt).toISOString()}`);
+        this.name = 'SpotifyRateLimitError';
+        this.code = RATE_LIMITED;
+        this.retryAt = retryAt;
+    }
+}
+
+function isRateLimited() {
+    return Date.now() < rateLimitedUntil;
+}
+
+/** Retry-After in millisecondi: Spotify manda i secondi, l'RFC ammette anche una data. */
+function retryAfterMs(headers) {
+    const value = headers?.['retry-after'];
+    if (value === undefined || value === '') return DEFAULT_RETRY_MS;
+    const seconds = Number(value);
+    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+    const date = Date.parse(value);
+    return Number.isFinite(date) ? Math.max(0, date - Date.now()) : DEFAULT_RETRY_MS;
+}
+
+function withTimeout(promise, ms) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(
+            new Error(`Spotify did not answer within ${ms / 1000} s`), { code: 'SPOTIFY_TIMEOUT' },
+        )), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Ogni chiamata del quiz passa da qui. Durante il blocco non parte nessuna richiesta;
+ * un 429 fa partire il blocco per tutte le partite, su tutti i server.
+ * @param {() => Promise<Object>} request
+ */
+async function spotifyCall(request) {
+    if (isRateLimited()) throw new SpotifyRateLimitError(rateLimitedUntil);
+    try {
+        return await withTimeout(request(), CALL_TIMEOUT_MS);
+    } catch (err) {
+        if (err?.statusCode !== 429) throw err;
+        const until = Date.now() + retryAfterMs(err.headers);
+        if (until > rateLimitedUntil) {
+            rateLimitedUntil = until;
+            // err.message qui e' spesso "[object Object]": il motivo e' nel body
+            const reason = err.body?.reason ?? err.body?.error?.message ?? '';
+            console.warn(`[Spotify] 429 ${reason}: no requests until ${new Date(until).toISOString()}`);
+        }
+        throw new SpotifyRateLimitError(rateLimitedUntil);
+    }
+}
+
 /**
  * Token applicativo (client credentials): il quiz non tocca l'account di nessuno.
  * Riusato finche' non scade invece di chiederne uno nuovo a ogni ricerca.
  */
 let appToken = { value: null, expiresAt: 0 };
+// rinnovo gia' partito: le pagine di una search in parallelo aspettano lo stesso
+let tokenRequest = null;
 
 async function appApi() {
     const api = makeApi();
     if (Date.now() > appToken.expiresAt - 60_000) {
-        const auth = await api.clientCredentialsGrant();
-        appToken = { value: auth.body.access_token, expiresAt: Date.now() + auth.body.expires_in * 1000 };
+        tokenRequest ??= spotifyCall(() => api.clientCredentialsGrant())
+            .then(auth => {
+                appToken = { value: auth.body.access_token, expiresAt: Date.now() + auth.body.expires_in * 1000 };
+            })
+            .finally(() => { tokenRequest = null; });
+        await tokenRequest;
     }
     api.setAccessToken(appToken.value);
     return api;
 }
 
 /**
- * Cerca un artista per nome.
- * @returns {Promise<Object|null>}
+ * Cerca un artista per nome. Gli errori (rate limit, rete) arrivano al chiamante:
+ * prima diventavano null, e l'utente leggeva "Artist not found" con Spotify bloccato.
+ * @returns {Promise<Object|null>} null solo se Spotify non trova nessuno con quel nome
  */
 async function searchArtist(artistName) {
-    try {
-        const api = await appApi();
-        const result = await api.searchArtists(artistName, { limit: 1 });
-        return result.body.artists.items[0] ?? null;
-    } catch (err) {
-        console.error('[Spotify] searchArtist error:', err.statusCode, err.message);
-        return null;
-    }
+    const api = await appApi();
+    const result = await spotifyCall(() => api.searchArtists(artistName, { limit: 1 }));
+    return result.body.artists.items[0] ?? null;
 }
 
 // Il pool deve essere molto piu' grande dei round di una partita (10). La search
@@ -363,21 +438,29 @@ const SEARCH_MARKET = 'US';
 /**
  * Esegue la stessa search su piu' pagine in parallelo. Le pagine si sovrappongono:
  * la deduplica e' a carico del chiamante (trackPool.preparePool).
+ * @throws se non arriva nessuna pagina: "nessun brano" sarebbe il messaggio sbagliato
  */
 async function searchTrackPool(query) {
     const api = await appApi();
     const offsets = Array.from({ length: SEARCH_PAGES }, (_, i) => i * SEARCH_PAGE_SIZE);
 
+    const failures = [];
     const pages = await Promise.all(offsets.map(offset =>
-        api.searchTracks(query, { limit: SEARCH_PAGE_LIMIT, offset, market: SEARCH_MARKET })
+        spotifyCall(() => api.searchTracks(query, { limit: SEARCH_PAGE_LIMIT, offset, market: SEARCH_MARKET }))
             .then(res => res.body.tracks.items)
-            // Una pagina persa (offset oltre i risultati, rate limit) non deve far
-            // fallire l'intero pool: si tiene quello che e' arrivato dalle altre.
+            // Una pagina persa (offset oltre i risultati, rete) non deve far fallire
+            // l'intero pool: si tiene quello che e' arrivato dalle altre.
             .catch(err => {
-                console.warn(`[Spotify] pagina offset=${offset} scartata: status=${err.statusCode} ${err.message || ''}`);
+                failures.push(err);
+                if (err.code !== RATE_LIMITED) {
+                    console.warn(`[Spotify] pagina offset=${offset} scartata: status=${err.statusCode} ${err.message || ''}`);
+                }
                 return [];
             })
     ));
+    if (failures.length === offsets.length) {
+        throw failures.find(err => err.code === RATE_LIMITED) ?? failures[0];
+    }
     return pages.flat();
 }
 
@@ -427,11 +510,13 @@ function spreadOrder(n) {
  * @param {(tracks: Object[]) => boolean} isEnough - true quando i brani bastano
  */
 async function getArtistAlbumTracks(artist, isEnough) {
+    // fuori dal try: con un errore a meta' si tengono i brani gia' arrivati
+    const tracks = [];
     try {
         const api = await appApi();
-        const albumPage = offset => api.getArtistAlbums(artist.id, {
+        const albumPage = offset => spotifyCall(() => api.getArtistAlbums(artist.id, {
             include_groups: 'album,single', market: SEARCH_MARKET, limit: SEARCH_PAGE_LIMIT, offset,
-        });
+        }));
         // la prima pagina dice quante ce ne sono: niente richieste a vuoto (c'e' una quota)
         const first = await albumPage(0);
         const pageCount = Math.min(ALBUM_PAGES, Math.ceil(first.body.total / SEARCH_PAGE_LIMIT));
@@ -445,10 +530,9 @@ async function getArtistAlbumTracks(artist, isEnough) {
         const sorted = (originals.length ? originals : albums);
         const ordered = spreadOrder(sorted.length).map(i => sorted[i]);
 
-        const tracks = [];
-        for (let i = 0; i < ordered.length && !isEnough(tracks); i += ALBUM_BATCH) {
+        for (let i = 0; i < ordered.length && !isEnough(tracks) && !isRateLimited(); i += ALBUM_BATCH) {
             const batch = await Promise.all(ordered.slice(i, i + ALBUM_BATCH).map(album =>
-                api.getAlbumTracks(album.id, { limit: 50, market: SEARCH_MARKET })
+                spotifyCall(() => api.getAlbumTracks(album.id, { limit: 50, market: SEARCH_MARKET }))
                     .then(res => res.body.items
                         .filter(t => t.artists.some(a => a.id === artist.id) && !NOT_STUDIO.test(t.name))
                         .map(t => ({
@@ -462,11 +546,10 @@ async function getArtistAlbumTracks(artist, isEnough) {
             ));
             tracks.push(...batch.flat());
         }
-        return tracks;
     } catch (err) {
-        console.warn('[Spotify] album dell\'artista non disponibili:', err.statusCode, err.message);
-        return [];
+        console.warn('[Spotify] album dell\'artista non disponibili:', err.statusCode ?? err.code, err.message);
     }
+    return tracks;
 }
 
 // Con il filtro genre: la search di BRANI restituisce roba sconosciuta (provato il 22/11
@@ -504,10 +587,12 @@ async function genreArtists(genre) {
     let found = [];
     try {
         const api = await appApi();
-        const res = await api.searchArtists(`genre:"${genre.replace(/"/g, '')}"`, { limit: GENRE_ARTISTS });
+        const res = await spotifyCall(() => api.searchArtists(`genre:"${genre.replace(/"/g, '')}"`, { limit: GENRE_ARTISTS }));
         found = res.body.artists.items.filter(artist => fitsGenre(artist, key));
     } catch (err) {
-        console.warn(`[Spotify] search artisti "${genre}" fallita: status=${err.statusCode}`);
+        // con il rate limit le search dei brani falliscono subito e l'errore arriva a
+        // chi ha chiesto la partita (vedi getTracksByFilter)
+        console.warn(`[Spotify] search artisti "${genre}" fallita: ${err.statusCode ?? err.code}`);
     }
     if (found.length >= GENRE_MIN_ARTISTS) return found;
 
@@ -531,10 +616,12 @@ function byArtist(track, artist) {
 async function searchTracksOnce(query) {
     const api = await appApi();
     try {
-        const res = await api.searchTracks(query, { limit: SEARCH_PAGE_LIMIT, market: SEARCH_MARKET });
+        const res = await spotifyCall(() => api.searchTracks(query, { limit: SEARCH_PAGE_LIMIT, market: SEARCH_MARKET }));
         return res.body.tracks.items;
     } catch (err) {
-        console.warn(`[Spotify] search "${query}" scartata: status=${err.statusCode} ${err.message || ''}`);
+        if (err.code !== RATE_LIMITED) {
+            console.warn(`[Spotify] search "${query}" scartata: status=${err.statusCode} ${err.message || ''}`);
+        }
         return [];
     }
 }
@@ -556,11 +643,18 @@ async function getTracksByFilter({ genre, decade }) {
     // genere con pochi artisti "da decennio" (es. rap + 1990): si aggiunge la search
     // di brani col filtro genre, meno pulita ma meglio di una partita che non parte
     if (own.length >= 15) return own;
-    return own.concat(await searchTrackPool(`genre:"${genre.replace(/"/g, '')}"${years}`));
+    try {
+        return own.concat(await searchTrackPool(`genre:"${genre.replace(/"/g, '')}"${years}`));
+    } catch (err) {
+        // Spotify ha smesso di rispondere a meta' (rate limit, rete): si gioca con
+        // quello che e' arrivato; senza niente l'errore va all'utente
+        if (own.length) return own;
+        throw err;
+    }
 }
 
 module.exports = {
     getAuthUrl, consumeAuthState, handleCallback, isAuthenticated, logout, play, pause, resume, skip, previous,
     setVolume, getVolume, nowPlaying, apiForUser, searchArtist, getArtistTracks, getArtistAlbumTracks,
-    getTracksByFilter,
+    getTracksByFilter, isRateLimited,
 };

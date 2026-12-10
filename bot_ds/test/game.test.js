@@ -6,7 +6,11 @@ const assert = require('node:assert/strict');
 
 const quiz = H.app('commands/quiz.js');
 const GM = H.app('game/GameManager.js');
+const trackPool = H.app('game/trackPool.js');
 const cmd = name => quiz.find(c => c.data.name === name);
+const rateLimit = hours => Object.assign(new Error('rate limited'), {
+    code: 'SPOTIFY_RATE_LIMITED', retryAt: Date.now() + hours * 3600_000,
+});
 
 let n = 0;
 /** Server nuovo per ogni test, con alice nel canale vocale. */
@@ -26,8 +30,49 @@ afterEach(() => {
     H.audio.delay = 0;
     H.audio.fail = () => false;
     H.spotify.poolDelay = 0;
+    H.spotify.error = null;
     H.firestore.state.failWrites = false;
     H.ai.answer = () => null;
+    trackPool.clearPoolCache(); // ogni test parte senza pool in cache
+});
+
+test('rate limit: Spotify blocking the bot is said, not "Artist not found"', async () => {
+    const { guild, ch } = setup();
+    H.spotify.error = rateLimit(18);
+    const before = H.connections.length;
+    const it = await start(guild, ch);
+    assert.match(it.replies.at(-1), /Spotify is rate limiting VinylBot right now, try again in about 18 hours/);
+    assert.equal(H.connections.length, before, 'never joined voice');
+    assert.equal(GM.isGameActive(guild.id), false);
+
+    // anche la daily, se e' la prima del giorno e deve chiedere i brani a Spotify
+    const d = H.makeInteraction({ guild, channel: ch });
+    await cmd('daily').execute(d);
+    assert.match(d.replies.at(-1), /rate limiting VinylBot/);
+    assert.equal(H.firestore.docs.has(`daily/${require(H.APP + '/db/daily.js').today()}/plays/discord_${guild.id}`), false,
+        'daily released');
+});
+
+test('pool cache: the same artist again skips Spotify, and still plays while Spotify is blocked', async () => {
+    const { guild, ch } = setup();
+    await start(guild, ch);
+    GM.stopGame(guild.id);
+    const calls = H.spotify.calls;
+    assert.match((await start(guild, ch, { artist: 'queen ' })).replies.at(-1), /Round 1\//);
+    assert.equal(H.spotify.calls, calls, 'second game served from the cache');
+    GM.stopGame(guild.id);
+
+    // un giorno dopo la pool e' scaduta, ma con Spotify bloccato si gioca con quella
+    H.clock.offset += 25 * 3600_000;
+    try {
+        H.spotify.error = rateLimit(1);
+        assert.match((await start(guild, ch)).replies.at(-1), /Round 1\//);
+        GM.stopGame(guild.id);
+        // un artista mai giocato invece non ha niente in cache
+        assert.match((await start(guild, ch, { artist: 'Coldplay' })).replies.at(-1), /rate limiting VinylBot.*in about 60 minutes/);
+    } finally {
+        H.clock.offset -= 25 * 3600_000;
+    }
 });
 
 test('doublestart: two /quiz_start at once join voice only once', async () => {

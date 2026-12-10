@@ -15,7 +15,7 @@ const LocalMusicManager = require('./LocalMusicManager');
 const AiOpponent = require('./AiOpponent');
 const { buildQuestion, isCorrectAnswer } = require('./questions');
 const {
-    preparePool, loadPool, roundsFor, validateSource, describeSource,
+    preparePool, loadPool, loadErrorMessage, roundsFor, validateSource, describeSource,
     avoidSetFor, pickTrack,
 } = require('./trackPool');
 
@@ -299,7 +299,8 @@ async function startGame(interaction, options) {
  */
 async function setupGame(interaction, guild, placeholder, { source = {}, mode = 'song', opponent = null, daily = null }) {
     const fail = async message => {
-        await interaction.editReply(message);
+        // il nome dell'artista lo scrive l'utente: "@everyone" non deve diventare un ping
+        await interaction.editReply({ content: message, allowedMentions: { parse: [] } });
         return false;
     };
     const cancelled = () => games.get(guild.id) !== placeholder;
@@ -325,7 +326,14 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
     if (daily) {
         tracks = daily.tracks;
     } else {
-        const raw = await loadPool(source);
+        let raw;
+        try {
+            raw = await loadPool(source);
+        } catch (err) {
+            // Spotify in rate limit o irraggiungibile: non e' "artista inesistente"
+            console.error('[startGame] song pool failed:', err.code ?? err.message);
+            return fail(cancelled() ? 'Game stopped.' : loadErrorMessage(err));
+        }
         if (cancelled()) return fail('Game stopped.');
         if (raw === null) return fail(`Artist not found: **${source.artist}**`);
         tracks = preparePool(raw, mode);

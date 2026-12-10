@@ -14,7 +14,7 @@ const AiOpponent = require('./AiOpponent');
 const { buildQuestion, isCorrectAnswer } = require('./questions');
 const { reply, errorText, isNotInChannel, INVITE_TEXT } = require('../util/slack');
 const {
-    preparePool, loadPool, roundsFor, validateSource, describeSource,
+    preparePool, loadPool, loadErrorMessage, roundsFor, validateSource, describeSource,
     avoidSetFor, pickTrack,
 } = require('./trackPool');
 
@@ -173,7 +173,14 @@ async function startGame({ client, channelId, teamId, source = {}, mode = 'song'
     if (daily) {
         tracks = daily.tracks;
     } else {
-        const raw = await loadPool(source);
+        let raw;
+        try {
+            raw = await loadPool(source);
+        } catch (err) {
+            // Spotify in rate limit o irraggiungibile: non e' "artista inesistente"
+            console.error('[startGame] song pool failed:', err.code ?? err.message);
+            return fail(loadErrorMessage(err));
+        }
         if (raw === null) return fail(`Artist not found: *${escapeSlackText(source.artist)}*`);
         tracks = preparePool(raw, mode);
         if (!tracks.length) return fail(`No tracks found for *${escapeSlackText(describeSource(source))}*`);

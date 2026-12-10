@@ -162,6 +162,14 @@ SPOTIFY_REDIRECT_URI=https://abc123.ngrok.io/callback
       ],
     },
     {
+      title: '"Spotify is rate limiting VinylBot"',
+      items: [
+        'Spotify answered 429: the bot makes no Spotify calls until the wait in Retry-After is over, on every server',
+        "Artists, genres and decades played in the last 24 hours still start, from the bot's cache",
+        "Restarting the bot doesn't help: the limit is on the Spotify app, not on the process",
+      ],
+    },
+    {
       title: 'Firestore connection issues',
       items: [
         'The bot stops at startup without FIREBASE_CREDENTIALS or the service account JSON',

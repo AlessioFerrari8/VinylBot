@@ -126,3 +126,5 @@ Spotify's own `preview_url` isn't used: with client credentials it's always empt
 So set `DEPLOY_ENV=local` when running on your own machine (full fallback chain) and `DEPLOY_ENV=vps` when deployed on a server (iTunes/Deezer previews + local files only — YouTube would just be dead weight there).
 
 Song pools work like the Discord bot's: an artist with fewer than 20 songs in Spotify's search gets their albums and singles added (up to about 40 songs), a pool that stays short plays fewer rounds with a "short game" notice, genres use a curated artist list (`game/genreSeeds.js`), and Christmas songs are left out outside December.
+
+Pools stay in memory for 24 hours per artist or genre/decade, so a rematch makes no Spotify calls. When Spotify answers 429, the bot stops calling it until the time in `Retry-After` has passed and says "Spotify is rate limiting VinylBot right now, try again in about N hours." instead of "Artist not found"; pools already in the cache keep working. Restarting doesn't help: the limit is on the Spotify app, not on the process.

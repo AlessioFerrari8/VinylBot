@@ -168,6 +168,8 @@ Spotify's track search with a `genre:` filter returns mostly unknown songs, so a
 - If the pool is still short, the game gets fewer rounds (half the pool, at most 10) and says so: "Only N songs available for X: short game."
 - Christmas songs are left out of every pool outside December.
 - Titles keep their inner hyphens ("Anti-Hero", "L-O-V-E"); only Spotify's " - Remastered 2011"-style suffixes are cut. "anti hero" and "antihero" both count as right.
+- Pools stay in memory for 24 hours per artist or genre/decade, so playing the same thing again makes no Spotify calls. The daily challenge uses the same cache.
+- When Spotify answers 429, the bot makes no Spotify calls until the time in `Retry-After` has passed (on every server) and says "Spotify is rate limiting VinylBot right now, try again in about N hours." instead of "Artist not found". Pools already in the cache keep working, even past the 24 hours. Restarting the bot doesn't help: the limit is on the Spotify app, not on the process.
 
 ### Known limitations
 

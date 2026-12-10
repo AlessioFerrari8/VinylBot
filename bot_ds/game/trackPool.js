@@ -29,6 +29,19 @@ const SEASONAL = /\b(christmas|xmas|navidad|jingle|santa)\b/i;
 /** @type {Map<string, string[]>} scopeId (guildId o channelId) -> chiavi recenti */
 const recentTitles = new Map();
 
+// Pool gia' caricate, per artista o genere/decennio: rigiocare la stessa sorgente non
+// rifa' le 10-35 chiamate a Spotify, e con Spotify in rate limit le pool gia' viste
+// restano giocabili anche dopo la scadenza (l'audio arriva da Deezer e iTunes).
+const POOL_TTL_MS = 24 * 60 * 60_000;
+const POOL_CACHE_MAX = 200;
+/** @type {Map<string, {at: number, tracks: Object[]}>} chiave della sorgente -> pool */
+const poolCache = new Map();
+// caricamenti in corso: due partite sulla stessa sorgente insieme ne fanno uno solo
+const loading = new Map();
+
+// Codice degli errori di rate limit di spotify/client.js
+const RATE_LIMITED = 'SPOTIFY_RATE_LIMITED';
+
 /**
  * Ripulisce un titolo da suffissi tipo "- Remastered 2009" o "(Live)": gli hint e i
  * messaggi mostrano il titolo pulito, non il nome grezzo di Spotify.
@@ -90,12 +103,83 @@ function preparePool(tracks, mode) {
 }
 
 /**
+ * Solo i campi che usa il gioco (domanda, preview, recap, daily): una track completa
+ * di Spotify pesa molto di piu', e la cache ne tiene migliaia.
+ */
+function slimTrack(track) {
+    return {
+        id: track.id ?? null,
+        name: track.name,
+        artists: (track.artists ?? []).map(a => ({ id: a.id ?? null, name: a.name })),
+        album: {
+            name: track.album?.name ?? null,
+            album_type: track.album?.album_type ?? null,
+            release_date: track.album?.release_date ?? null,
+        },
+        external_ids: { isrc: track.external_ids?.isrc ?? track.isrc ?? null },
+        external_urls: { spotify: track.external_urls?.spotify ?? null },
+    };
+}
+
+function poolKey({ artist, genre, decade }) {
+    return artist ? `artist:${artist.trim().toLowerCase()}` : `filter:${(genre ?? '').toLowerCase()}|${decade ?? ''}`;
+}
+
+function rememberPool(key, entry) {
+    poolCache.delete(key); // reinserire sposta in fondo: l'ordine della Map fa da LRU
+    if (poolCache.size >= POOL_CACHE_MAX) poolCache.delete(poolCache.keys().next().value);
+    poolCache.set(key, entry);
+}
+
+/**
  * Carica le tracce per la sorgente scelta: un artista, oppure genere e/o decennio.
- * Niente playlist: con le credenziali client Spotify risponde 403 (verificato il 22/11).
+ * Passa dalla cache: Spotify si chiama solo se la pool manca o ha piu' di un giorno.
  * @param {{artist?: string, genre?: string, decade?: number}} source
  * @returns {Promise<Array|null>} null se l'artista non esiste
+ * @throws gli errori di Spotify (rate limit, rete) quando non c'e' una pool in cache
  */
 async function loadPool(source) {
+    const key = poolKey(source);
+    const cached = poolCache.get(key);
+    if (cached && Date.now() - cached.at < POOL_TTL_MS) {
+        rememberPool(key, cached);
+        return cached.tracks;
+    }
+
+    let pending = loading.get(key);
+    if (!pending) {
+        pending = fetchPool(source).finally(() => loading.delete(key));
+        loading.set(key, pending);
+    }
+    let raw;
+    try {
+        raw = await pending;
+    } catch (err) {
+        // Spotify bloccato o giu': meglio la pool di ieri che nessuna partita
+        if (cached) {
+            console.warn(`[trackPool] ${key}: Spotify unavailable (${err.code ?? err.message}), using the cached pool`);
+            return cached.tracks;
+        }
+        throw err;
+    }
+    if (raw === null) return null;
+
+    const tracks = raw.map(slimTrack);
+    // con un 429 durante il caricamento la pool puo' essere monca: si gioca, ma non si tiene
+    if (tracks.length && !spotify.isRateLimited()) rememberPool(key, { at: Date.now(), tracks });
+    return tracks;
+}
+
+/** Svuota la cache delle pool (test). */
+function clearPoolCache() {
+    poolCache.clear();
+}
+
+/**
+ * Le chiamate a Spotify per una sorgente. Niente playlist: con le credenziali client
+ * Spotify risponde 403 (verificato il 22/11).
+ */
+async function fetchPool(source) {
     if (source.artist) {
         const artist = await spotify.searchArtist(source.artist);
         if (!artist) return null;
@@ -144,6 +228,26 @@ function validateSource(source, mode) {
         return 'Guess-the-artist needs a genre or a decade: with one artist the answer never changes.';
     }
     return null;
+}
+
+function isRateLimit(err) {
+    return err?.code === RATE_LIMITED;
+}
+
+function retryIn(retryAt) {
+    const minutes = Math.ceil(Math.max(0, retryAt - Date.now()) / 60_000);
+    if (minutes <= 1) return 'in a minute';
+    if (minutes < 90) return `in about ${minutes} minutes`;
+    return `in about ${Math.round(minutes / 60)} hours`;
+}
+
+/**
+ * Messaggio per l'utente quando la pool non si carica. Il rate limit va detto: prima
+ * diventava "Artist not found", e chi giocava riprovava con altri nomi.
+ */
+function loadErrorMessage(err) {
+    if (isRateLimit(err)) return `Spotify is rate limiting VinylBot right now, try again ${retryIn(err.retryAt)}.`;
+    return "Couldn't reach Spotify to pick the songs, try again in a moment.";
 }
 
 /** Etichetta leggibile della sorgente, per i messaggi e per il prompt dell'AI. */
@@ -200,5 +304,5 @@ function pickTrack(scopeId, gameState) {
 
 module.exports = {
     MAX_ROUNDS, DECADES, GENRES, cleanTitle, trackKey, dedupeTracks, dropSeasonal, preparePool, loadPool,
-    roundsFor, validateSource, describeSource, avoidSetFor, pickTrack,
+    clearPoolCache, isRateLimit, loadErrorMessage, roundsFor, validateSource, describeSource, avoidSetFor, pickTrack,
 };

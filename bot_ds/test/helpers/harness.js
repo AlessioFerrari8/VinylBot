@@ -123,14 +123,27 @@ const tr = (name, artist = 'Artist', date = '1990-01-01') => {
     };
 };
 const pool = Array.from({ length: 30 }, (_, i) => tr(`Song Number ${i}`, `Artist ${i % 7}`, `${1975 + i}-05-01`));
-const spotify = { poolDelay: 0 };
+// error: errore da lanciare a ogni ricerca (es. il rate limit), calls: ricerche fatte
+const spotify = { poolDelay: 0, error: null, calls: 0 };
 const spotifyStub = {
-    async searchArtist(name) { return { id: 'a_x', name }; },
+    async searchArtist(name) {
+        spotify.calls += 1;
+        if (spotify.error) throw spotify.error;
+        return { id: 'a_x', name };
+    },
     async getArtistTracks() { if (spotify.poolDelay) await wait(spotify.poolDelay); return pool; },
     async getArtistAlbumTracks() { return []; },
-    async getTracksByFilter() { if (spotify.poolDelay) await wait(spotify.poolDelay); return pool; },
+    async getTracksByFilter() {
+        spotify.calls += 1;
+        if (spotify.error) throw spotify.error;
+        if (spotify.poolDelay) await wait(spotify.poolDelay);
+        return pool;
+    },
+    isRateLimited: () => spotify.error?.code === 'SPOTIFY_RATE_LIMITED',
 };
 let useRealSpotify = false;
+// libreria spotify-web-api-node finta per i test del client vero (impl: la classe)
+const webApi = { impl: null };
 
 // l'AI risponde quello che decide il test: (question, hintIndex) => string|null
 const ai = { answer: () => null };
@@ -143,6 +156,7 @@ const origLoad = Module._load;
 Module._load = function (request, parent, isMain) {
     if (request === '@discordjs/voice') return voice;
     if (request === 'firebase-admin') return firestore.admin;
+    if (request === 'spotify-web-api-node' && webApi.impl) return webApi.impl;
     let resolved = request;
     try { resolved = Module._resolveFilename(request, parent, isMain); } catch { /* moduli inesistenti: li gestisce origLoad */ }
     if (resolved.endsWith(path.join('game', 'YouTubeSearch.js'))) return audioStub;
@@ -256,6 +270,6 @@ const app = rel => require(path.join(APP, rel));
 
 module.exports = {
     APP, SPEED, clock, wait, until, log, firestore, voice, Status, connections, players, audio, spotify, ai, pool, tr,
-    useRealSpotify: () => { useRealSpotify = true; },
+    webApi, useRealSpotify: () => { useRealSpotify = true; },
     makeTextChannel, makeGuild, makeInteraction, app, VOICE_OK, ALL,
 };
