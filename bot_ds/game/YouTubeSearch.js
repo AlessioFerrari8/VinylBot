@@ -3,6 +3,7 @@ const ytsr = require('@distube/ytsr');
 const ffmpegPath = require('ffmpeg-static');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const https = require('https');
 const { PassThrough } = require('stream');
 const { cleanTitle } = require('./trackPool');
@@ -252,19 +253,40 @@ async function createAudioStreamFromURL(audioUrl, durationSecs = 20) {
     });
 }
 
+let cookieCopy = null;
+
+/**
+ * cookies.txt per yt-dlp, o null se non c'e' o non si legge.
+ * In Docker il file e' montato in sola lettura, ma yt-dlp riscrive i cookie a fine
+ * download: gli passo una copia in tmpdir, fatta una volta sola.
+ */
+function usableCookiePath() {
+    if (cookieCopy && fs.existsSync(cookieCopy)) return cookieCopy;
+
+    // uso process.cwd cosi funziona sia in locale che in deploy
+    const source = path.resolve(process.cwd(), 'cookies.txt');
+    try {
+        // se il file manca, docker crea una cartella al suo posto
+        if (!fs.statSync(source).isFile()) throw new Error('not a file');
+        const copy = path.join(os.tmpdir(), 'vinylbot-cookies.txt');
+        fs.copyFileSync(source, copy);
+        fs.chmodSync(copy, 0o600);
+        console.log('[Sistema] cookies.txt trovato con successo.');
+        cookieCopy = copy;
+        return copy;
+    } catch (err) {
+        console.warn(`[Avviso] cookies.txt non usabile (${err.code || err.message}), continuiamo senza:`, source);
+        return null;
+    }
+}
+
 // BACKUP - Versione yt-dlp + ffmpeg (fallback quando play-dl fallisce)
 async function createAudioStreamYtdlp(youtubeUrl) {
     const { StreamType } = require('@discordjs/voice');
 
     console.log('\n[Audio Stream] Starting yt-dlp download from:', youtubeUrl);
 
-    // uso process.cwd cosi funziona sia in locale che in deploy
-    const cookiePath = path.resolve(process.cwd(), 'cookies.txt');
-    if (fs.existsSync(cookiePath)) {
-        console.log('[Sistema] File cookies.txt trovato con successo.');
-    } else {
-        console.warn('[Avviso] cookies.txt NON trovato, continuiamo lo stesso:', cookiePath);
-    }
+    const cookiePath = usableCookiePath();
 
     return new Promise((resolve, reject) => {
         // scarico la canzone con opzioni anti-bot più aggressive
@@ -280,7 +302,7 @@ async function createAudioStreamYtdlp(youtubeUrl) {
             '--retries', '5',
             '--fragment-retries', '5',
             // Cookies per autenticazione
-            ...(fs.existsSync(cookiePath) ? ['--cookies', cookiePath] : []),
+            ...(cookiePath ? ['--cookies', cookiePath] : []),
             // Audio format
             '-f', 'bestaudio/best',
             '--no-playlist',

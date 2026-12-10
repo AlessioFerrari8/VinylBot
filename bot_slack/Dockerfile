@@ -1,30 +1,34 @@
-FROM node:20-alpine
+# Stage 1: dipendenze npm. Gli eventuali tool di compilazione restano qui
+# e non finiscono nell'immagine finale.
+FROM node:22-alpine AS deps
 
 WORKDIR /app
 
-# Installa dipendenze di sistema
-RUN apk add --no-cache \
-    python3 \
-    py3-pip \
-    ffmpeg \
-    opus-dev \
-    build-base \
-    libtool \
-    autoconf \
-    automake
+RUN apk add --no-cache python3 make g++
 
-# Installa yt-dlp
-RUN pip3 install yt-dlp --break-system-packages
-
-# Copia package.json e installa dipendenze
 COPY package*.json ./
-RUN npm install --production
+RUN npm ci --omit=dev
 
-# Copia il resto del codice
+# Stage 2: runtime
+FROM node:22-alpine
+
+WORKDIR /app
+
+# ffmpeg per l'audio, python3 + yt-dlp come ultimo fallback; pip serve solo per installarlo
+RUN apk add --no-cache ffmpeg python3 \
+    && apk add --no-cache --virtual .pip py3-pip \
+    && pip3 install --no-cache-dir --break-system-packages yt-dlp \
+    && apk del .pip
+
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+
+# niente root a runtime
+RUN chown -R node:node /app
+USER node
 
 EXPOSE 8889
 
-# --max-old-space-size=400: Limita la RAM di Node a 400MB (per stare nei 512MB di Railway)
-# --expose-gc: Permette al codice di chiamare global.gc() per pulire la RAM dopo la generazione del token
+# --max-old-space-size=400: limita la RAM di Node a 400MB
+# --expose-gc: permette al codice di chiamare global.gc() per pulire la RAM
 CMD ["node", "--max-old-space-size=400", "--expose-gc", "index.js"]

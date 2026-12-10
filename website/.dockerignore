@@ -4,4 +4,8 @@ dist
 npm-debug.log*
 .git
 .vscode
+.claude
+.env
+.env.*
+CLAUDE.md
 TODO.md

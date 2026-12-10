@@ -1,7 +1,21 @@
+# il node_modules locale (glibc) sovrascriverebbe quello installato per Alpine
 node_modules
 npm-debug.log*
-.env
-.env.local
 *.log
+
+# segreti e dati: arrivano a runtime (env_file e volumi), mai dentro l'immagine
+.env
+.env.*
+!.env.example
+tokens.json
+scores.json
+cookies.txt
+*firebase-adminsdk*.json
+vinylbot-*.json
+data/
+
+# roba locale
 .git
-vinylbot-55b21-firebase-adminsdk-fbsvc-3742d0f090.json
+.claude
+CLAUDE.md
+AURA*.md

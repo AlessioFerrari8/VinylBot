@@ -4,16 +4,25 @@
 const crypto = require('crypto');
 const admin = require('firebase-admin');
 
+// FIREBASE_CREDENTIALS (JSON compatto su una riga) in deploy: il file non entra
+// nell'immagine Docker. In locale basta il file JSON nella cartella del bot.
+const CREDENTIALS_FILE = '../vinylbot-55b21-firebase-adminsdk-fbsvc-3742d0f090.json';
 let serviceAccount;
 if (process.env.FIREBASE_CREDENTIALS) {
     try {
         serviceAccount = JSON.parse(process.env.FIREBASE_CREDENTIALS);
-    } catch (e) {
-        console.error("Error while parsing FIREBASE_CREDENTIALS:", e);
+    } catch {
+        // niente e.message: il messaggio di JSON.parse riporta un pezzo della chiave privata
+        throw new Error('FIREBASE_CREDENTIALS is not valid JSON: put the compact JSON on one line');
     }
 } else {
-    serviceAccount = require('../vinylbot-55b21-firebase-adminsdk-fbsvc-3742d0f090.json');
+    try {
+        serviceAccount = require(CREDENTIALS_FILE);
+    } catch {
+        throw new Error('Firebase credentials missing: set FIREBASE_CREDENTIALS or add the service account JSON next to package.json');
+    }
 }
+
 
 if (!admin.apps.length) {
     admin.initializeApp({
