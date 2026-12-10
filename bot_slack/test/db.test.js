@@ -1,5 +1,9 @@
 // Backfill dei profili all'avvio: nomi e workspace mancanti in slack_scores chiesti a
-// Slack con un client finto, anche senza gli scope users:read e team:read.
+// Slack con un client finto, anche senza gli scope users:read e team:read. In fondo,
+// dove si trovano le credenziali Firebase.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const H = require('./helpers/harness');
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -123,4 +127,37 @@ test('backfill: other Slack errors skip that name only', async () => {
     assert.equal(result, 1);
     assert.equal(doc('T1_U1').name, undefined);
     assert.equal(doc('T1_U2').name, 'Real U2');
+});
+
+test('Firebase credentials: one-line JSON, a key file path, or the file Firebase gave you', () => {
+    const { loadServiceAccount } = H.app('db/credentials.js');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vinylbot-key-'));
+    const key = { type: 'service_account', project_id: 'demo' };
+    try {
+        // FIREBASE_CREDENTIALS vince sugli altri due
+        assert.deepEqual(loadServiceAccount({ FIREBASE_CREDENTIALS: JSON.stringify(key), GOOGLE_APPLICATION_CREDENTIALS: '/missing.json' }, dir), key);
+        // JSON rotto: l'errore non riporta il testo, che sarebbe un pezzo della chiave
+        assert.throws(() => loadServiceAccount({ FIREBASE_CREDENTIALS: '{"private_key": "s3cret' }, dir),
+            err => /not valid JSON/.test(err.message) && !err.message.includes('s3cret'));
+
+        // niente variabili e niente file: l'errore dice cosa impostare
+        assert.throws(() => loadServiceAccount({}, dir), /set FIREBASE_CREDENTIALS or GOOGLE_APPLICATION_CREDENTIALS/);
+        // il file scaricato da Firebase, col nome del suo progetto e non quello di VinylBot
+        fs.writeFileSync(path.join(dir, 'my-game-1a2b3-firebase-adminsdk-x9z8k-0123456789.json'), JSON.stringify(key));
+        assert.deepEqual(loadServiceAccount({}, dir), key);
+        // due chiavi nella cartella: nessuna scelta a caso
+        fs.writeFileSync(path.join(dir, 'old-firebase-adminsdk-a1b2c.json'), '{}');
+        assert.throws(() => loadServiceAccount({}, dir), /set GOOGLE_APPLICATION_CREDENTIALS to the one to use/);
+
+        // GOOGLE_APPLICATION_CREDENTIALS: il file indicato, qualunque nome abbia
+        const other = path.join(dir, 'service-account.json');
+        fs.writeFileSync(other, JSON.stringify({ ...key, project_id: 'other' }));
+        assert.equal(loadServiceAccount({ GOOGLE_APPLICATION_CREDENTIALS: other }, dir).project_id, 'other');
+        assert.throws(() => loadServiceAccount({ GOOGLE_APPLICATION_CREDENTIALS: path.join(dir, 'nope.json') }, dir), /ENOENT/);
+        fs.writeFileSync(other, '{"private_key": "s3cret');
+        assert.throws(() => loadServiceAccount({ GOOGLE_APPLICATION_CREDENTIALS: other }, dir),
+            err => /not valid JSON/.test(err.message) && !err.message.includes('s3cret'));
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });
