@@ -1,5 +1,6 @@
 // Gestisce tutta la comunicazione con le API Spotify. Ogni funzione riceve un `userId` e usa i suoi token personali.
 
+const crypto = require('crypto');
 const SpotifyWebApi = require('spotify-web-api-node');
 const { GENRE_SEEDS } = require('../game/genreSeeds');
 const store = require('../db/firestore');
@@ -13,6 +14,19 @@ const SCOPES = [
     'playlist-read-collaborative',
     'user-top-read'
 ]
+
+// state OAuth in attesa: nonce -> { userId, exp }
+const AUTH_STATE_TTL_MS = 10 * 60_000;
+const AUTH_STATE_MAX = 1000;
+const authStates = new Map();
+
+// pulizia periodica dei link mai usati; unref per non tenere vivo il processo
+setInterval(() => {
+    const now = Date.now();
+    for (const [nonce, entry] of authStates) {
+        if (entry.exp <= now) authStates.delete(nonce);
+    }
+}, 60_000).unref();
 
 /**
  * Crea un'istanza SpotifyWebApi con le credenziali dell'app.
@@ -72,12 +86,35 @@ async function apiForUser(userId) {
  * L'utente cliccherà questo link e farà login con le sue credenziali Spotify.
  * Dopo il login, Spotify reindirizzerà a `SPOTIFY_REDIRECT_URI` con un codice.
  * 
- * @param {string} userId - L'ID dell'utente Discord (usato come state per sicurezza)
+ * Lo state non e' piu' lo userId (chiunque poteva costruire un callback con l'id di un
+ * altro utente e collegargli il proprio account): e' un nonce casuale, valido una volta
+ * sola per 10 minuti, che il callback converte nello userId con consumeAuthState().
+ *
+ * @param {string} userId - L'ID dell'utente Discord
  * @returns {string} L'URL OAuth2 completo da inviare all'utente
  */
 function getAuthUrl(userId) {
-    const api = makeApi();
-    return api.createAuthorizeURL(SCOPES, userId);
+    // se qualcuno spamma /auth tengo solo le richieste piu' recenti
+    if (authStates.size >= AUTH_STATE_MAX) authStates.delete(authStates.keys().next().value);
+
+    const nonce = crypto.randomBytes(16).toString('base64url');
+    authStates.set(nonce, { userId, exp: Date.now() + AUTH_STATE_TTL_MS });
+    return makeApi().createAuthorizeURL(SCOPES, nonce);
+}
+
+/**
+ * Converte lo state ricevuto dal callback nello userId che ha chiesto il link.
+ * Il nonce viene cancellato subito: un secondo uso dello stesso link fallisce.
+ *
+ * @param {unknown} state - Il parametro state della query (puo' essere qualsiasi cosa)
+ * @returns {string|null} Lo userId, o null se lo state e' sconosciuto, gia' usato o scaduto
+ */
+function consumeAuthState(state) {
+    if (typeof state !== 'string') return null;
+    const entry = authStates.get(state);
+    if (!entry) return null;
+    authStates.delete(state);
+    return entry.exp > Date.now() ? entry.userId : null;
 }
 
 /**
@@ -523,7 +560,7 @@ async function getTracksByFilter({ genre, decade }) {
 }
 
 module.exports = {
-    getAuthUrl, handleCallback, isAuthenticated, logout, play, pause, resume, skip, previous,
+    getAuthUrl, consumeAuthState, handleCallback, isAuthenticated, logout, play, pause, resume, skip, previous,
     setVolume, getVolume, nowPlaying, apiForUser, searchArtist, getArtistTracks, getArtistAlbumTracks,
     getTracksByFilter,
 };

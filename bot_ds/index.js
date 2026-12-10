@@ -135,18 +135,23 @@ app.use(createRouter());
 
 /**
  * Endpoint di callback OAuth di Spotify
- * Riceve il codice di autorizzazione e l'ID utente dal redirect di Spotify
+ * Riceve il codice di autorizzazione e lo state dal redirect di Spotify
  * Scambia il codice con i token di accesso/refresh
  * @route GET /callback
  * @param {string} code - Codice di autorizzazione Spotify
- * @param {string} state - ID utente (inviato come parametro state per la sicurezza)
+ * @param {string} state - Nonce monouso generato da getAuthUrl (non lo userId)
  * @param {string} error - Messaggio di errore se l'utente ha negato l'autorizzazione
  */
 app.get('/callback', async (req, res) => {
-  const { code, state: userId, error } = req.query;
+  const { code, state, error } = req.query;
 
-  if (error) return res.send(`<h2>Error: ${escapeHtml(error)}</h2>`);
-  if (!code || !userId) return res.send('<h2>Missing data!</h2>');
+  // solo un nonce emesso da /auth, non scaduto e mai usato: lo userId arriva da li',
+  // non dalla query, cosi' nessuno puo' collegare il suo Spotify all'account di un altro
+  const userId = spotify.consumeAuthState(state);
+  if (!userId) return res.status(400).send('<h2>This link is invalid or expired. Run /auth again.</h2>');
+
+  if (error) return res.status(400).send(`<h2>Error: ${escapeHtml(error)}</h2>`);
+  if (typeof code !== 'string' || !code) return res.status(400).send('<h2>Missing data!</h2>');
 
   try {
     await spotify.handleCallback(userId, code);
@@ -212,7 +217,8 @@ app.get('/callback', async (req, res) => {
     </html>
     `);
   } catch (err) {
-    res.send('<h2>Error while authenticating. Retry /auth.</h2>');
+    console.error('[callback] Spotify token exchange failed:', err.message);
+    res.status(502).send('<h2>Error while authenticating. Retry /auth.</h2>');
   }
 });
 
