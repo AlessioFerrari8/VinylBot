@@ -20,3 +20,6 @@ data/
 CLAUDE.md
 AURA*.md
 fly.toml
+
+# test: servono solo in locale
+test

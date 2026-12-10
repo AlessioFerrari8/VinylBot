@@ -19,3 +19,6 @@ data/
 .claude
 CLAUDE.md
 AURA*.md
+
+# test: servono solo in locale
+test
