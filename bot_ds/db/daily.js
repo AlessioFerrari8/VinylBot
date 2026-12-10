@@ -33,6 +33,7 @@ function seededRandom(seed) {
 /** Solo i campi che servono a giocare: il documento resta piccolo. */
 function slim(track) {
     return {
+        id: track.id ?? null, // per il link Spotify nel recap di fine partita
         name: track.name,
         artists: track.artists.map(a => ({ id: a.id, name: a.name })),
         album: { release_date: track.album?.release_date ?? null },

@@ -31,30 +31,90 @@ function progressBar(points, nextTier) {
     return `${bar} ${percent}%`;
 }
 
+// limite di Discord per il testo di un TextDisplay
+const TEXT_LIMIT = 4000;
+
+/** Taglia all'ultima riga intera che sta nel limite. */
+function fitLines(lines, limit = TEXT_LIMIT) {
+    let out = '';
+    for (const line of lines) {
+        const next = out ? `${out}\n${line}` : line;
+        if (next.length > limit) break;
+        out = next;
+    }
+    return out;
+}
+
+const medal = i => (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `**${i + 1}.**`);
+
 /**
  * Card della leaderboard: medaglie per il podio, lista numerata per il resto.
+ * Tutte le righe in un solo TextDisplay: un componente per riga sforava il limite di
+ * 40 componenti per messaggio gia' con una ventina di giocatori.
  * @param {Array<{userId: string, points: number, badge: {emoji, name, tier}}>} entries
  */
 function buildLeaderboardCard(entries) {
-    const container = new ContainerBuilder()
+    const lines = entries.map(({ userId, points, badge }, i) =>
+        `${medal(i)} <@${userId}> — ${e('star')} **${points}** pts ${badge.emoji} ${badge.name}`);
+
+    return new ContainerBuilder()
         .setAccentColor(0xf1c40f)
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(`${e('trophy')} **Leaderboard**`))
-        .addSeparatorComponents(new SeparatorBuilder());
+        .addSeparatorComponents(new SeparatorBuilder())
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(fitLines(lines)));
+}
 
-    entries.forEach(({ userId, points, badge }, i) => {
-        const rank = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `**${i + 1}.**`;
-        container.addTextDisplayComponents(
-            new TextDisplayBuilder().setContent(`${rank} <@${userId}> — ${e('star')} **${points}** pts ${badge.emoji} ${badge.name}`)
-        );
+/** Testo dentro un link markdown: niente parentesi quadre che chiudano il link prima. */
+const linkText = text => String(text).replace(/[[\]]/g, '');
 
-        if (i < entries.length - 1) {
-            container.addSeparatorComponents(
-                new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small).setDivider(false)
-            );
-        }
-    });
+/**
+ * Card di fine partita: podio di QUESTA partita (punti e streak migliore) e recap dei
+ * brani suonati con link a Spotify, tutto in un solo TextDisplay. La classifica di
+ * sempre e' sul sito.
+ * @param {Object} game
+ * @param {Array<[string, number]>} game.scores - [userId, punti] gia' ordinati
+ * @param {Map<string, number>} game.bestStreaks
+ * @param {Array<{title, artist, url, winner}>} game.history
+ */
+function buildGameOverCard({ scores, bestStreaks, history, opponent, humanScore, aiScore, daily, siteUrl }) {
+    const lines = [daily ? "📅 **Today's challenge — Game Over!**" : '🎮 **Game Over!**', ''];
 
-    return container;
+    if (opponent) {
+        const verdict = humanScore > aiScore ? 'Humans win! 🎉' : humanScore < aiScore ? 'The AI wins 🤖' : "It's a draw";
+        lines.push(`🤖 **Humans ${humanScore} — AI ${aiScore}** · ${verdict}`);
+    }
+
+    if (scores.length) {
+        const [winnerId, winnerPoints] = scores[0];
+        const tie = scores.length > 1 && scores[1][1] === winnerPoints;
+        lines.push(tie
+            ? `🏆 **It's a tie** at ${winnerPoints} ${winnerPoints === 1 ? 'point' : 'points'}!`
+            : `🏆 **Winner: <@${winnerId}>** with ${winnerPoints} ${winnerPoints === 1 ? 'point' : 'points'}`);
+        lines.push(daily ? "**Today's points**" : '**This game**');
+        scores.slice(0, 10).forEach(([userId, points], i) => {
+            const best = bestStreaks.get(userId) ?? 0;
+            lines.push(`${medal(i)} <@${userId}> — **${points}** pts${best > 1 ? ` · 🔥 best streak ${best}` : ''}`);
+        });
+    } else if (!opponent) {
+        lines.push('Nobody scored this time!');
+    }
+
+    if (history.length) {
+        lines.push('', '🎵 **Songs played**');
+        history.forEach(({ title, artist, url, winner }, i) => {
+            const song = url ? `[${linkText(title)}](${url})` : `**${title}**`;
+            const by = winner === 'ai' ? ' · 🤖' : winner ? ` · <@${winner}>` : '';
+            lines.push(`${i + 1}. ${song} — ${artist}${by}`);
+        });
+    }
+
+    lines.push('', daily
+        ? `Everyone's results for today: ${siteUrl}/daily`
+        : `All-time leaderboard: ${siteUrl}/leaderboard`);
+
+    return new ContainerBuilder()
+        .setAccentColor(0x1DB954)
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(fitLines(lines)));
 }
 
 /**
@@ -104,4 +164,4 @@ function buildStreakCard({ userId, streak, maxStreak }) {
         ));
 }
 
-module.exports = { buildLeaderboardCard, buildStatsCard, buildStreakCard };
+module.exports = { buildLeaderboardCard, buildStatsCard, buildStreakCard, buildGameOverCard };

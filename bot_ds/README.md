@@ -9,7 +9,7 @@ Live health check: [vinylbot-ds.alessio.hackclub.app/health](https://vinylbot-ds
 ## How it works
 
 - `/quiz_start` builds a pool of songs (one artist, or a genre and/or decade), joins your voice channel and plays a ~20s preview. Two games in a row on the same server don't repeat songs.
-- Type the answer in chat. First correct guess wins the point (and streak), then the next round starts. Hints arrive at 16, 22 and 26 seconds of a 30-second round. 10 rounds per game, then the final leaderboard.
+- Type the answer in chat. First correct guess wins the point (and streak), then the next round starts. Hints arrive at 16, 22 and 26 seconds of a 30-second round. 10 rounds per game, then the game recap: this game's podium (points and best streak) and the songs played, with Spotify links.
 - No Spotify login needed to play: the quiz only uses Spotify's app-level search.
 - Separately, `/auth` links your own Spotify account so you can control your personal playback from Discord (`/play`, `/pause`, `/resume`, `/skip`, `/previous`, `/volume`, `/nowplaying`) — unrelated to the quiz game, no auth needed just to play.
 
@@ -85,6 +85,7 @@ PUBLIC_URL=https://vinylbot-ds.alessio.hackclub.app   # this bot's public URL, u
 AI_BASE_URL=https://ai.hackclub.com/proxy/v1          # optional: AI opponent (any OpenAI-compatible API)
 AI_API_KEY=...
 AI_MODEL=openai/gpt-4o-mini
+# DEBUG_VOICE=1                 # optional: log voice gateway events (type and server only)
 ```
 
 ### Docker
@@ -141,7 +142,7 @@ So use `DEPLOY_ENV=local` on your own machine (full fallback chain) and `DEPLOY_
 
 ### Scores and leaderboard
 
-Points/streaks are stored per-server in Firestore (`${guildId}_${userId}`). `/leaderboard` shows the current server by default; pass the `global` option to aggregate across every server the bot is in. Games against the AI go to a separate collection (`scores_vs_ai`) so they don't mix with the human rankings.
+Points/streaks are stored per-server in Firestore (`${guildId}_${userId}`). A streak counts consecutive rounds won: it resets for everyone who typed in the game when someone else takes the round, or when time runs out. `/leaderboard` shows the top 10 of the current server by default; pass the `global` option to aggregate across every server the bot is in. Games against the AI go to a separate collection (`scores_vs_ai`) so they don't mix with the human rankings.
 
 ### Endpoints for the website
 

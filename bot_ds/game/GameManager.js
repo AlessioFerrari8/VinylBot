@@ -6,9 +6,10 @@
 const { joinVoiceChannel, entersState, VoiceConnectionStatus } = require('@discordjs/voice');
 const { createAudioPlayer, createAudioResource, AudioPlayerStatus } = require('@discordjs/voice');
 const path = require('path');
-const database = require('../db/firestore');
+const { MessageFlags } = require('discord.js');
 const YouTube = require('./YouTubeSearch');
 const RoundHandler = require('./RoundHandler');
+const { buildGameOverCard } = require('./statsUI');
 const LocalMusicManager = require('./LocalMusicManager');
 const AiOpponent = require('./AiOpponent');
 const { buildQuestion, isCorrectAnswer } = require('./questions');
@@ -22,6 +23,13 @@ const {
 // giocare insieme
 /** @type {Map<string, Object>} guildId -> gameState */
 const games = new Map();
+
+// Controllo anti-partita bloccata: se il round non avanza per STUCK_MS la partita si
+// chiude da sola, cosi' il bot esce dal canale e /quiz_start torna disponibile.
+const WATCHDOG_INTERVAL_MS = 15_000;
+const STUCK_MS = 90_000;
+
+const SITE_URL = process.env.SITE_URL || 'https://vinylbot.alessio.hackclub.app';
 
 
 const MUSIC_DIR = path.join(__dirname, '../music');
@@ -62,6 +70,7 @@ async function resolveTrackAudio(track, gameState) {
         return {
             resource: createAudioResource(audioStream.stream, { inputType: audioStream.type }),
             currentSong: buildQuestion(track, gameState.mode, audioStream.source),
+            url: spotifyUrl(track),
             // uno stream si consuma riproducendolo: per il replay se ne apre uno nuovo
             replay: async () => {
                 const again = await YouTube.createAudioStreamSmart(query);
@@ -96,6 +105,43 @@ async function nextPlayableAudio(guildId, gameState) {
     return null;
 }
 
+/** Link Spotify del brano per il recap di fine partita (la daily salva solo l'id). */
+function spotifyUrl(track) {
+    return track.external_urls?.spotify ?? (track.id ? `https://open.spotify.com/track/${track.id}` : null);
+}
+
+/** Mette in gioco l'audio del round: brano corrente, replay e voce nel recap. */
+function applyAudio(gameState, audio) {
+    gameState.currentSong = audio.currentSong;
+    gameState.replay = audio.replay;
+    gameState.replayUsed = false;
+    gameState.history.push({
+        title: audio.currentSong.title, artist: audio.currentSong.artist, url: audio.url ?? null, winner: null,
+    });
+}
+
+function startWatchdog(guildId, gameState, channel) {
+    let lastRound = gameState.roundNumber;
+    let lastChange = Date.now();
+    gameState.watchdog = setInterval(() => {
+        if (games.get(guildId) !== gameState) {
+            clearInterval(gameState.watchdog);
+            return;
+        }
+        if (gameState.roundNumber !== lastRound) {
+            lastRound = gameState.roundNumber;
+            lastChange = Date.now();
+            return;
+        }
+        if (Date.now() - lastChange < STUCK_MS) return;
+        console.error(`[watchdog] game in ${guildId} stuck on round ${lastRound}, stopping it`);
+        stopGame(guildId);
+        channel?.send('⚠️ The game got stuck and was stopped. Start a new one with `/quiz_start`.')
+            .catch(() => {});
+    }, WATCHDOG_INTERVAL_MS);
+    gameState.watchdog.unref?.();
+}
+
 function roundPrompt(mode) {
     if (mode === 'artist') return 'Guess the artist! 🎤';
     if (mode === 'year') return 'Guess the release year! 📅';
@@ -119,18 +165,41 @@ const JOIN_VOICE_FIRST =
  *   source: { artist?, genre?, decade? } | daily: { date, tracks }
  * @returns {Promise<boolean>} true se la partita e' partita
  */
-async function startGame(interaction, { source = {}, mode = 'song', opponent = null, daily = null }) {
+async function startGame(interaction, options) {
+    const guild = interaction.guild || interaction.client.guilds.cache.get(interaction.guildId);
+    if (!guild) {
+        await interaction.editReply('Error: Could not access server.');
+        return false;
+    }
+    if (games.has(guild.id)) {
+        await interaction.editReply('A game is already running here! Use `/quiz_stop` first.');
+        return false;
+    }
+
+    // Lock del server PRIMA del primo await: due /quiz_start ravvicinati non devono
+    // poter entrare entrambi nel canale vocale. Se l'avvio fallisce il segnaposto si
+    // toglie nel finally.
+    const placeholder = { status: 'starting' };
+    games.set(guild.id, placeholder);
+    let started = false;
+    try {
+        started = await setupGame(interaction, guild, placeholder, options);
+        return started;
+    } finally {
+        if (!started && games.get(guild.id) === placeholder) games.delete(guild.id);
+    }
+}
+
+/**
+ * Corpo di startGame, gia' sotto lock. Dopo ogni await controlla che il segnaposto sia
+ * ancora quello del server: un /quiz_stop durante l'avvio lo toglie e l'avvio si annulla.
+ */
+async function setupGame(interaction, guild, placeholder, { source = {}, mode = 'song', opponent = null, daily = null }) {
     const fail = async message => {
         await interaction.editReply(message);
         return false;
     };
-
-    const guild = interaction.guild || interaction.client.guilds.cache.get(interaction.guildId);
-    if (!guild) return fail('Error: Could not access server.');
-
-    if (games.has(guild.id)) {
-        return fail('A game is already running here! Use `/quiz_stop` first.');
-    }
+    const cancelled = () => games.get(guild.id) !== placeholder;
 
     if (opponent && !AiOpponent.isConfigured()) {
         return fail("The AI opponent isn't configured on this bot.");
@@ -151,6 +220,7 @@ async function startGame(interaction, { source = {}, mode = 'song', opponent = n
         tracks = daily.tracks;
     } else {
         const raw = await loadPool(source);
+        if (cancelled()) return fail('Game stopped.');
         if (raw === null) return fail(`Artist not found: **${source.artist}**`);
         tracks = preparePool(raw, mode);
         if (!tracks.length) return fail(`No tracks found for **${describeSource(source)}**.`);
@@ -173,6 +243,10 @@ async function startGame(interaction, { source = {}, mode = 'song', opponent = n
         connection.destroy();
         return fail('Could not connect to voice channel! Check bot permissions.');
     }
+    if (cancelled()) {
+        connection.destroy();
+        return fail('Game stopped.');
+    }
 
     const gameState = {
         connection,
@@ -193,6 +267,13 @@ async function startGame(interaction, { source = {}, mode = 'song', opponent = n
         replay: null,
         replayUsed: false,
         roundNumber: 1,
+        advancing: false,      // nextRound in corso: niente secondo avanzamento in parallelo
+        scores: new Map(),     // userId -> punti di QUESTA partita
+        streaks: new Map(),    // userId -> round vinti di fila in questa partita
+        bestStreaks: new Map(),
+        participants: new Set(), // chi ha scritto almeno un messaggio durante la partita
+        history: [],           // { title, artist, url, winner } per il recap finale
+        watchdog: null,
     };
 
     // Da qui in poi qualsiasi eccezione (Spotify down, stream non disponibile...) deve
@@ -203,6 +284,10 @@ async function startGame(interaction, { source = {}, mode = 'song', opponent = n
     } catch (err) {
         console.error('[startGame] Failed before playback started:', err);
     }
+    if (cancelled()) {
+        connection.destroy();
+        return fail('Game stopped.');
+    }
     if (!audio) {
         connection.destroy();
         return fail("Couldn't find any playable song right now, try another artist, genre or decade.");
@@ -211,13 +296,14 @@ async function startGame(interaction, { source = {}, mode = 'song', opponent = n
     gameState.player = createPlayer();
     gameState.player.play(audio.resource);
     connection.subscribe(gameState.player);
-    gameState.currentSong = audio.currentSong;
-    gameState.replay = audio.replay;
+    applyAudio(gameState, audio);
     games.set(guild.id, gameState);
+    startWatchdog(guild.id, gameState, interaction.channel);
 
     const title = daily ? "📅 **Today's challenge** — " : '';
     const vsAi = opponent ? ` — vs 🤖 AI (${opponent})` : '';
-    await interaction.editReply(`${title}Round 1/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}${vsAi}`);
+    await interaction.editReply(`${title}Round 1/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}${vsAi}`)
+        .catch(err => console.error('[startGame] reply failed:', err.message));
 
     RoundHandler.startRound(interaction, module.exports, gameState);
     return true;
@@ -225,81 +311,104 @@ async function startGame(interaction, { source = {}, mode = 'song', opponent = n
 
 
 /**
- * Ferma la partita corrente, interrompe la riproduzione audio e rimuove il bot dal canale vocale
+ * Ferma la partita corrente, interrompe la riproduzione audio e rimuove il bot dal canale vocale.
+ * Durante l'avvio toglie solo il segnaposto: startGame se ne accorge e annulla.
  */
 function stopGame(guildId) {
     const gameState = games.get(guildId);
     if (!gameState) return;
-    RoundHandler.stopRound(guildId);
-    gameState.player?.stop();
-    gameState.connection?.destroy();
     games.delete(guildId);
+    if (gameState.status === 'starting') return;
+    clearInterval(gameState.watchdog);
+    RoundHandler.stopRound(guildId);
+    gameState.player?.stop(true);
+    try {
+        gameState.connection?.destroy();
+    } catch (err) {
+        console.warn('[stopGame] voice destroy failed:', err.message);
+    }
 }
 
 
 /**
  * Avanza al round successivo. Chi la chiama da fuori dal RoundHandler (es. /quiz_skip)
  * passa comunque da qui, che chiude il round corrente prima di aprirne un altro.
+ * Un solo avanzamento alla volta (gameState.advancing): una risposta giusta e uno
+ * /quiz_skip quasi insieme altrimenti aprivano due round e lasciavano un player orfano.
  */
 async function nextRound(interaction) {
     const guildId = interaction.guildId;
-    const gameState = games.get(guildId);
-    if (!gameState) return;
+    const gameState = getGameState(guildId);
+    if (!gameState || gameState.advancing) return;
+    gameState.advancing = true;
 
-    if (gameState.roundNumber >= gameState.maxRounds) {
-        await endGame(interaction, gameState);
-        return;
-    }
-
-    RoundHandler.stopRound(guildId);
-    gameState.player.stop();
-
-    const audio = await nextPlayableAudio(guildId, gameState);
-    // la partita puo' essere stata fermata mentre si cercava l'audio
-    if (games.get(guildId) !== gameState) return;
-    if (!audio) {
-        if (gameState.fixedOrder) {
+    try {
+        if (gameState.roundNumber >= gameState.maxRounds) {
             await endGame(interaction, gameState);
             return;
         }
-        await interaction.channel.send("Couldn't find any playable song right now — ending the game.");
-        stopGame(guildId);
-        return;
+
+        RoundHandler.stopRound(guildId);
+        gameState.player?.stop(true);
+
+        let audio = null;
+        try {
+            audio = await nextPlayableAudio(guildId, gameState);
+        } catch (err) {
+            console.error('[nextRound] audio lookup failed:', err);
+        }
+        // la partita puo' essere stata fermata mentre si cercava l'audio
+        if (games.get(guildId) !== gameState) return;
+        if (!audio) {
+            if (gameState.fixedOrder) {
+                await endGame(interaction, gameState);
+                return;
+            }
+            stopGame(guildId);
+            await RoundHandler.safeSend(interaction.channel, "Couldn't find any playable song right now — ending the game.");
+            return;
+        }
+
+        // il vecchio player si ferma prima di essere sostituito: altrimenti resta vivo
+        // con la sua risorsa e non lo ferma piu' nessuno
+        gameState.player?.stop(true);
+        const player = createPlayer();
+        player.play(audio.resource);
+        gameState.connection.subscribe(player);
+
+        gameState.roundNumber += 1;
+        gameState.player = player;
+        applyAudio(gameState, audio);
+
+        await RoundHandler.safeSend(interaction.channel, `Round ${gameState.roundNumber}/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}`);
+        if (games.get(guildId) !== gameState) return;
+        RoundHandler.startRound(interaction, module.exports, gameState);
+    } finally {
+        gameState.advancing = false;
     }
-
-    const player = createPlayer();
-    player.play(audio.resource);
-    gameState.connection.subscribe(player);
-
-    gameState.roundNumber += 1;
-    gameState.player = player;
-    gameState.currentSong = audio.currentSong;
-    gameState.replay = audio.replay;
-    gameState.replayUsed = false;
-
-    await interaction.channel.send(`Round ${gameState.roundNumber}/${gameState.maxRounds} - ${roundPrompt(gameState.mode)}`);
-    RoundHandler.startRound(interaction, module.exports, gameState);
 }
 
+/**
+ * Fine partita: podio e recap di QUESTA partita. La partita si chiude prima di
+ * scrivere in chat, cosi' un invio fallito non lascia il bot nel canale vocale.
+ */
 async function endGame(interaction, gameState) {
-    const guildId = interaction.guildId;
-    let text;
-    if (gameState.opponent) {
-        text = `🤖 **Humans ${gameState.humanScore} — AI ${gameState.aiScore}**`;
-    } else {
-        const scores = await database.getLeaderboard(guildId);
-        text = scores.length
-            ? scores.slice(0, 10).map(([userId, points], i) => `${i + 1}. <@${userId}> — ${points} points`).join('\n')
-            : 'No scores yet!';
-    }
-    const dailyLink = gameState.daily && process.env.SITE_URL
-        ? `\n\nEveryone's results for today: ${process.env.SITE_URL}/daily`
-        : '';
-    await interaction.channel.send({
-        content: `🎮 **Game Over!**\n\n🏆 **Final Leaderboard**\n${text}${dailyLink}`,
-        allowedMentions: { parse: [] },   // classifica: niente ping a tutti i giocatori
+    const card = buildGameOverCard({
+        scores: [...gameState.scores.entries()].sort((a, b) => b[1] - a[1]),
+        bestStreaks: gameState.bestStreaks,
+        history: gameState.history,
+        opponent: gameState.opponent,
+        humanScore: gameState.humanScore,
+        aiScore: gameState.aiScore,
+        daily: Boolean(gameState.daily),
+        siteUrl: SITE_URL,
     });
-    stopGame(guildId);
+    stopGame(interaction.guildId);
+    await RoundHandler.safeSend(interaction.channel, {
+        components: [card],
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: { parse: [] },   // podio: niente ping a tutti i giocatori
+    });
 }
 
 
@@ -309,7 +418,7 @@ async function endGame(interaction, gameState) {
  * @returns {Promise<string|null>} messaggio d'errore per l'utente, null se parte
  */
 async function replay(guildId) {
-    const gameState = games.get(guildId);
+    const gameState = getGameState(guildId);
     if (!gameState) return 'No game running here.';
     if (gameState.replayUsed) return 'Replay already used this round.';
     gameState.replayUsed = true;
@@ -330,25 +439,28 @@ async function replay(guildId) {
  * RoundHandler la usa come lock atomico (vedi claimRound).
  */
 function isCorrectGuess(userId, guess, guildId) {
-    const gameState = games.get(guildId);
+    const gameState = getGameState(guildId);
     if (!gameState) return false;
     return isCorrectAnswer(guess, gameState.currentSong);
 }
 
 function getToGuess(guildId) {
-    const gameState = games.get(guildId);
+    const gameState = getGameState(guildId);
     return gameState ? gameState.currentSong.answer : null;
 }
 
 function getCurrentSong(guildId) {
-    const gameState = games.get(guildId);
+    const gameState = getGameState(guildId);
     return gameState ? gameState.currentSong : null;
 }
 
+/** Partita in corso, null se non c'e' o se e' ancora in avvio. */
 function getGameState(guildId) {
-    return games.get(guildId) ?? null;
+    const gameState = games.get(guildId);
+    return gameState && gameState.status !== 'starting' ? gameState : null;
 }
 
+/** true anche durante l'avvio: serve a non lanciare una seconda partita (o la daily). */
 function isGameActive(guildId) {
     return games.has(guildId);
 }

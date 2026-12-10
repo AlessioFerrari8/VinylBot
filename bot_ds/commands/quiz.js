@@ -3,7 +3,7 @@
  * Comandi: quiz_start, quiz_stop, quiz_skip, leaderboard, stats, streak, replay, card, daily
  */
 
-const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 const database = require('../db/firestore');
 const GameManager = require('../game/GameManager');
 const { buildLeaderboardCard, buildStatsCard, buildStreakCard } = require('../game/statsUI');
@@ -95,9 +95,16 @@ const commands = [
         
         async execute(interaction) {
             try {
+                // un avanzamento e' gia' in corso (risposta giusta o altro skip): un
+                // secondo nextRound salterebbe un round in piu'
+                if (GameManager.getGameState(interaction.guildId)?.advancing) {
+                    return interaction.reply({ content: 'Already skipping', flags: MessageFlags.Ephemeral });
+                }
                 await interaction.deferReply();
-                if (!GameManager.isGameActive(interaction.guildId)) {
-                    return interaction.editReply('No game running here.');
+                if (!GameManager.getGameState(interaction.guildId)) {
+                    return interaction.editReply(GameManager.isGameActive(interaction.guildId)
+                        ? 'The game is still starting, try again in a moment.'
+                        : 'No game running here.');
                 }
                 await interaction.editReply('⏭️ Skipped.');
                 await GameManager.nextRound(interaction);
@@ -143,7 +150,8 @@ const commands = [
                 : await database.getLeaderboard(interaction.guildId);
             if (!leaderboard.length) return interaction.editReply('No scores yet!');
 
-            const entries = leaderboard.map(([userId, points]) => ({
+            // top 10: la classifica completa e' sul sito
+            const entries = leaderboard.slice(0, 10).map(([userId, points]) => ({
                 userId,
                 points,
                 badge: database.getBadge(points),
@@ -316,5 +324,9 @@ const commands = [
         }
     },
 ];
+
+// tutti i comandi del quiz lavorano su un server (canale vocale, classifiche per
+// server): nei DM non devono neanche comparire
+for (const command of commands) command.data.setContexts(InteractionContextType.Guild);
 
 module.exports = commands;

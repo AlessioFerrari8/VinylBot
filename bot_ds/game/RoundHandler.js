@@ -28,12 +28,55 @@ function reveal(question) {
         : `**${question.answer}** (${question.title} by *${question.artist}*)`;
 }
 
+/** Un messaggio in chat che non arriva (permessi tolti, rete) non deve fermare la partita. */
+async function safeSend(channel, message) {
+    try {
+        await channel.send(message);
+    } catch (err) {
+        console.error('[RoundHandler] send failed:', err.message);
+    }
+}
+
+/**
+ * Esito del round nella partita in corso: punti, streak della partita, storico. Le
+ * streak di chi ha partecipato e non ha vinto si azzerano anche su Firestore.
+ * Le scritture sono fire-and-forget: un Firestore lento o giu' non deve bloccare il
+ * passaggio al round successivo.
+ * @param {string|null} winnerId - utente che ha indovinato, 'ai' o null (tempo scaduto)
+ */
+function settleRound(guildId, gameState, winnerId) {
+    const last = gameState.history[gameState.history.length - 1];
+    if (last) last.winner = winnerId;
+
+    for (const [id] of gameState.streaks) {
+        if (id !== winnerId) gameState.streaks.set(id, 0);
+    }
+    if (winnerId && winnerId !== 'ai') {
+        gameState.scores.set(winnerId, (gameState.scores.get(winnerId) ?? 0) + 1);
+        const streak = (gameState.streaks.get(winnerId) ?? 0) + 1;
+        gameState.streaks.set(winnerId, streak);
+        gameState.bestStreaks.set(winnerId, Math.max(streak, gameState.bestStreaks.get(winnerId) ?? 0));
+    }
+
+    const losers = [...gameState.participants].filter(id => id !== winnerId);
+    if (losers.length) {
+        database.resetStreaks(losers, guildId, { vsAi: Boolean(gameState.opponent) })
+            .catch(err => console.error('[RoundHandler] resetStreaks failed:', err.message));
+    }
+}
+
+/** Passa al round dopo; chiamata nei finally, quindi non deve mai lanciare. */
+function advance(interaction, gameManager) {
+    return gameManager.nextRound(interaction)
+        .catch(err => console.error('[RoundHandler] nextRound failed:', err));
+}
+
 /**
  * Avvia un nuovo round: 30 secondi per rispondere in chat, con hint progressivi.
  * @param {Object} interaction - Oggetto interaction di Discord
  * @param {Object} gameManager - per controllare le risposte e passare al round dopo
  */
-async function startRound(interaction, gameManager, gameState) {
+function startRound(interaction, gameManager, gameState) {
     const guildId = interaction.guildId;
     stopRound(guildId);
 
@@ -61,28 +104,36 @@ async function startRound(interaction, gameManager, gameState) {
 
     collector.on('collect', async message => {
         if (message.author.bot) return;
+        const userId = message.author.id;
+        // chi scrive anche solo una volta partecipa: la sua streak si azzera se vince un altro
+        gameState.participants.add(userId);
         if (round.roundEnded) return;
 
         // controllo sincrono, nessun await prima del lock
-        if (!gameManager.isCorrectGuess(message.author.id, message.content, guildId)) return;
+        if (!gameManager.isCorrectGuess(userId, message.content, guildId)) return;
         if (!claimRound(round)) return;
 
         try {
-            const userId = message.author.id;
             const name = message.member?.displayName ?? message.author.globalName ?? message.author.username;
-            await database.addPoint(userId, guildId, {
-                name, serverName: gameState.serverName, vsAi: Boolean(gameState.opponent),
-            });
-            if (gameState.daily) await daily.addDailyPoint(gameState.daily, 'discord', userId, name);
             gameState.humanScore += 1;
+            settleRound(guildId, gameState, userId);
 
-            await interaction.channel.send({
+            database.addPoint(userId, guildId, {
+                name, serverName: gameState.serverName, vsAi: Boolean(gameState.opponent),
+            }).catch(err => console.error('[RoundHandler] addPoint failed:', err.message));
+            if (gameState.daily) {
+                daily.addDailyPoint(gameState.daily, 'discord', userId, name)
+                    .catch(err => console.error('[RoundHandler] addDailyPoint failed:', err.message));
+            }
+
+            await safeSend(interaction.channel, {
                 content: `The ${revealLabel(question)} was guessed by <@${userId}> — ${reveal(question)}`,
                 allowedMentions: { users: [userId] },
             });
-            await gameManager.nextRound(interaction);
         } catch (err) {
             console.error('[RoundHandler] correct-answer flow failed:', err);
+        } finally {
+            await advance(interaction, gameManager);
         }
     });
 
@@ -91,18 +142,16 @@ async function startRound(interaction, gameManager, gameState) {
         if (activeRounds.get(guildId) === round) activeRounds.delete(guildId);
         if (reason !== 'time') return; // 'correct', 'stopped'
 
-        // async dentro un listener: senza try/catch un errore qui salta il nextRound e
+        // async dentro un listener: senza finally un errore qui salta il nextRound e
         // la partita resta appesa col bot nel canale vocale
         try {
             round.roundEnded = true;
-            const losers = [...new Set(collected.filter(m => !m.author.bot).map(m => m.author.id))];
-            for (const id of losers) {
-                await database.resetStreak(id, guildId, { vsAi: Boolean(gameState.opponent) });
-            }
-            await interaction.channel.send(`Time's up! The ${revealLabel(question)} was ${reveal(question)}`);
-            await gameManager.nextRound(interaction);
+            settleRound(guildId, gameState, null);
+            await safeSend(interaction.channel, `Time's up! The ${revealLabel(question)} was ${reveal(question)}`);
         } catch (err) {
             console.error('[RoundHandler] end-of-round flow failed:', err);
+        } finally {
+            await advance(interaction, gameManager);
         }
     });
 }
@@ -110,16 +159,20 @@ async function startRound(interaction, gameManager, gameState) {
 /** L'AI ha una risposta pronta: la scrive in chat e, se e' giusta e arriva prima, vince. */
 async function onAiGuess(interaction, gameManager, gameState, round, question, guess) {
     if (!guess || round.roundEnded) return;
-    await interaction.channel.send({
+    await safeSend(interaction.channel, {
         content: `🤖 ${guess}`,
         allowedMentions: { parse: [] }, // testo generato: niente @everyone o ping
     });
     if (!isCorrectAnswer(guess, question)) return;
     if (!claimRound(round)) return;
 
-    gameState.aiScore += 1;
-    await interaction.channel.send(`🤖 The AI got it — ${reveal(question)}`);
-    await gameManager.nextRound(interaction);
+    try {
+        gameState.aiScore += 1;
+        settleRound(interaction.guildId, gameState, 'ai');
+        await safeSend(interaction.channel, `🤖 The AI got it — ${reveal(question)}`);
+    } finally {
+        await advance(interaction, gameManager);
+    }
 }
 
 /**
@@ -134,4 +187,4 @@ function stopRound(guildId) {
     round.collector.stop('stopped');
 }
 
-module.exports = { startRound, stopRound };
+module.exports = { startRound, stopRound, safeSend };
