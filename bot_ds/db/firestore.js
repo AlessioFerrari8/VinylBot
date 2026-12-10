@@ -207,10 +207,37 @@ async function resetStreak(userId, guildId, { vsAi = false } = {}) {
 }
 
 /**
- * 
- * @param {*} userId 
- * @param {*} data 
- * @returns 
+ * Azzera lo streak di piu' giocatori con una sola scrittura (fine round: tutti tranne
+ * chi ha indovinato). Chi non ha un documento si salta: in un batch un update su un
+ * documento mancante farebbe fallire l'intero commit con NOT_FOUND.
+ * @param {string[]} userIds
+ */
+async function resetStreaks(userIds, guildId, { vsAi = false } = {}) {
+    if (!userIds.length) return;
+    const collection = vsAi ? scoresVsAiCollection : scoresCollection;
+    const refs = userIds.map(id => collection.doc(scoreDocId(guildId, id)));
+    const docs = await db.getAll(...refs);
+
+    const batch = db.batch();
+    let pending = 0;
+    for (const doc of docs) {
+        if (!doc.exists || !doc.data().streak) continue; // gia' a zero: niente scrittura
+        batch.update(doc.ref, { streak: 0 });
+        pending += 1;
+    }
+    if (!pending) return;
+    try {
+        await batch.commit();
+    } catch (err) {
+        if (err.code !== 5) throw err; // 5 = NOT_FOUND: documento cancellato nel frattempo
+    }
+}
+
+/**
+ *
+ * @param {*} userId
+ * @param {*} data
+ * @returns
  */
 async function saveTokens(userId, data) {
     console.log(`[Firestore] Saving tokens for user ${userId}`);
@@ -263,6 +290,7 @@ module.exports = {
     getStreak,
     getMaxStreak,
     resetStreak,
+    resetStreaks,
     saveTokens,
     getTokens,
     deleteTokens,
