@@ -101,6 +101,59 @@ test('skiprace: a right answer and /quiz_skip together advance one round', async
     GM.stopGame(guild.id);
 });
 
+// Round gia' chiuso (risposta giusta, AI, tempo scaduto) mentre l'annuncio e' lento:
+// advancing e' ancora false, e uno /quiz_skip in quel momento faceva avanzare la
+// partita due volte. [chi chiude il round, annuncio lento, come lo chiude]
+const closedRound = [
+    ['a right answer', 'guessed by', async (guild, ch) => {
+        ch.say('alice', GM.getGameState(guild.id).currentSong.answer);
+        await H.wait(0.2);
+    }],
+    ['the AI', 'The AI got it', async (guild, ch) => {
+        assert.ok(await H.until(() => ch.sent.some(m => m.startsWith('🤖 ')), 20), 'AI answered');
+    }],
+    ['the timer', "Time's up", () => H.wait(30.5)],
+];
+for (const [closer, announce, closeRound] of closedRound) {
+    test(`skiprace: /quiz_skip after ${closer} closed the round does not skip the next one`, async () => {
+        const { guild, ch } = setup();
+        const vsAi = closer === 'the AI';
+        if (vsAi) H.ai.answer = q => q.answer; // giusta al primo hint
+        await start(guild, ch, { artist: 'Queen', opponent: vsAi ? 'hard' : null });
+        ch.slow = text => (text.includes(announce) ? 3 : 0);
+        await closeRound(guild, ch);
+        const skip = H.makeInteraction({ guild, channel: ch, userId: 'bob' });
+        await cmd('quiz_skip').execute(skip);
+        assert.deepEqual(skip.ephemeral, ['Round already over.']);
+        assert.deepEqual(skip.replies, []);
+        // finito l'annuncio la partita avanza, una volta sola
+        assert.ok(await H.until(() => ch.sent.some(m => m.includes(announce)), 10), 'announced');
+        await H.wait(1);
+        assert.equal(GM.getGameState(guild.id).roundNumber, 2);
+        assert.equal(roundMsgs(ch).length, 1, 'only "Round 2" announced');
+        assert.equal(ch.openCollectors(), 1);
+        GM.stopGame(guild.id);
+    });
+}
+
+test('skip takes the round: a right answer right after it scores nothing', async () => {
+    const { guild, ch } = setup();
+    await start(guild, ch);
+    H.audio.delay = 2;
+    const answer = GM.getGameState(guild.id).currentSong.answer;
+    const skip = H.makeInteraction({ guild, channel: ch, userId: 'bob' });
+    const pending = cmd('quiz_skip').execute(skip);
+    ch.say('alice', answer); // arriva mentre lo skip risponde
+    await pending;
+    assert.deepEqual(skip.replies, ['⏭️ Skipped.']);
+    assert.ok(await H.until(() => GM.getGameState(guild.id)?.roundNumber === 2, 10), 'round 2');
+    await H.wait(1);
+    assert.equal(GM.getGameState(guild.id).scores.get('alice'), undefined);
+    assert.equal(roundMsgs(ch).length, 1);
+    assert.equal(H.firestore.docs.has(`scores/${guild.id}_alice`), false, 'no point saved');
+    GM.stopGame(guild.id);
+});
+
 test('channel: the game stays where it started, /quiz_skip from another channel is refused', async () => {
     const { guild, ch } = setup();
     await start(guild, ch);

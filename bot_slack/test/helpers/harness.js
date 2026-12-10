@@ -103,13 +103,17 @@ const slackError = code => Object.assign(new Error(`An API error occurred: ${cod
 
 /**
  * Client Slack finto. Ogni chiamata finisce in `calls`; fail.post / fail.upload
- * decidono quando una chiamata fallisce (ritornano il codice d'errore Slack o null).
+ * decidono quando una chiamata fallisce (ritornano il codice d'errore Slack o null),
+ * slow(text) quanti secondi di gioco impiega il messaggio o l'upload con quel testo
+ * (Slack lento, rate limit).
  */
 function makeClient() {
     const client = {
-        posts: [], uploads: [], fail: { post: () => null, upload: () => null },
+        posts: [], uploads: [], fail: { post: () => null, upload: () => null }, slow: () => 0,
         chat: {
             async postMessage(m) {
+                const delay = client.slow(m.text ?? '');
+                if (delay) await wait(delay);
                 const code = client.fail.post(m);
                 if (code) throw slackError(code);
                 client.posts.push(m.text);
@@ -119,6 +123,8 @@ function makeClient() {
         },
         files: {
             async uploadV2(m) {
+                const delay = client.slow(m.initial_comment ?? '');
+                if (delay) await wait(delay);
                 await new Promise((resolve, reject) => { m.file.on('data', () => {}); m.file.on('end', resolve); m.file.on('error', reject); });
                 const code = client.fail.upload(m);
                 if (code) throw slackError(code);

@@ -153,23 +153,21 @@ function register(app) {
                 await reply(respond, 'No game running in this channel.');
                 return;
             }
-            // un avanzamento e' gia' in corso (risposta giusta o altro skip): un secondo
-            // salterebbe un round in piu'
-            if (gameState.advancing) {
-                await reply(respond, 'Already skipping');
-                return;
-            }
             const song = gameState.currentSong;
             if (!song) {
                 await reply(respond, 'The game is still starting, try again in a moment.');
                 return;
             }
-            const announce = `⏭️ Skipped — it was *${escapeSlackText(song.title)}* by _${escapeSlackText(song.artist)}_`;
-            // nextRound prende il lock prima di qualsiasi await: se due skip arrivano
-            // insieme il secondo trova advancing gia' attivo e ritorna false
-            if (!(await GameManager.nextRound({ client, channelId, announce }))) {
-                await reply(respond, 'Already skipping');
+            // lo skip prende il round con lo stesso lock di risposte, AI e tempo scaduto,
+            // prima di qualsiasi await: se il round l'ha gia' chiuso qualcun altro la
+            // partita sta gia' andando avanti, e un secondo avanzamento salterebbe il
+            // round dopo
+            if (!GameManager.claimSkip(channelId)) {
+                await reply(respond, 'Round already over.');
+                return;
             }
+            const announce = `⏭️ Skipped — it was *${escapeSlackText(song.title)}* by _${escapeSlackText(song.artist)}_`;
+            await GameManager.nextRound({ client, channelId, announce });
         } catch (err) {
             console.error('[vinylbot-quiz_skip]', err);
             await reply(respond, errorText(err, 'Error skipping round.'));

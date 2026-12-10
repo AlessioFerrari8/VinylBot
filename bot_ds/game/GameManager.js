@@ -461,8 +461,8 @@ function stopGame(guildId) {
 
 
 /**
- * Avanza al round successivo. Chi la chiama da fuori dal RoundHandler (es. /quiz_skip)
- * passa comunque da qui, che chiude il round corrente prima di aprirne un altro.
+ * Avanza al round successivo. Chi la chiama da fuori dal RoundHandler (/quiz_skip) deve
+ * prima prendere il round con claimSkip, lo stesso lock di risposte, AI e tempo scaduto.
  * Un solo avanzamento alla volta (gameState.advancing): una risposta giusta e uno
  * /quiz_skip quasi insieme altrimenti aprivano due round e lasciavano un player orfano.
  * I messaggi vanno nel canale della partita, mai in quello dell'ultimo comando.
@@ -612,6 +612,15 @@ function getGameState(guildId) {
     return gameState && gameState.status !== 'starting' ? gameState : null;
 }
 
+/**
+ * /quiz_skip: prende il round in corso con lo stesso lock di risposte, AI e tempo
+ * scaduto. Con true il round e' di chi ha chiesto lo skip, che deve poi chiamare nextRound.
+ * @returns {boolean} false se il round e' gia' chiuso o non e' ancora partito
+ */
+function claimSkip(guildId) {
+    return RoundHandler.claimSkip(guildId);
+}
+
 /** true anche durante l'avvio: serve a non lanciare una seconda partita (o la daily). */
 function isGameActive(guildId) {
     return games.has(guildId);
@@ -619,6 +628,6 @@ function isGameActive(guildId) {
 
 
 module.exports = {
-    startGame, stopGame, nextRound, isCorrectGuess, getToGuess, getCurrentSong,
+    startGame, stopGame, nextRound, claimSkip, isCorrectGuess, getToGuess, getCurrentSong,
     getGameState, isGameActive, replay, voiceChannelOf, checkVoice, JOIN_VOICE_FIRST,
 };

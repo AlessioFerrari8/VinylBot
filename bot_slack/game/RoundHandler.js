@@ -16,9 +16,10 @@ const activeRounds = new Map();
 const ROUND_MS = 30000;
 
 /**
- * Chiude il round a favore di chi ha risposto. Tutto sincrono dal controllo al
- * settaggio di roundEnded: se due risposte giuste arrivano quasi insieme, la seconda
- * trova gia' true. Vale anche per l'AI, che passa da qui.
+ * Prende il round: chi ci riesce lo chiude e porta la partita al round dopo, chi arriva
+ * dopo trova roundEnded gia' true. Tutto sincrono dal controllo al settaggio, quindi
+ * due risposte giuste quasi insieme non vincono entrambe. Lo stesso lock vale per
+ * risposte, AI, tempo scaduto e /vinylbot-quiz_skip.
  * @returns {boolean} false se il round era gia' chiuso
  */
 function claimRound(channelId, round) {
@@ -28,6 +29,17 @@ function claimRound(channelId, round) {
     clearTimeout(round.endTimeout);
     if (activeRounds.get(channelId) === round) activeRounds.delete(channelId);
     return true;
+}
+
+/**
+ * /vinylbot-quiz_skip prende il round in corso come una risposta giusta. Prima guardava
+ * solo gameState.advancing, che resta false mentre si annuncia chi ha indovinato: uno
+ * skip in quel momento faceva avanzare la partita due volte e il round dopo spariva.
+ * @returns {boolean} false se non c'e' un round aperto (indovinato, scaduto, saltato)
+ */
+function claimSkip(channelId) {
+    const round = activeRounds.get(channelId);
+    return Boolean(round) && claimRound(channelId, round);
 }
 
 /**
@@ -101,10 +113,8 @@ function startRound({ client, channelId, gameManager, gameState }) {
     // nextRound e lascia la partita appesa.
     round.endTimeout = setTimeout(async () => {
         try {
-            if (round.roundEnded) return;
-            round.roundEnded = true;
-            round.hintTimeouts.forEach(clearTimeout);
-            activeRounds.delete(channelId);
+            // tempo scaduto: stesso lock di risposte, AI e skip
+            if (!claimRound(channelId, round)) return;
 
             settleRound(gameState, null);
 
@@ -215,4 +225,4 @@ async function handleMessage({ client, gameManager, channelId, userId, text }) {
         .catch(err => console.error('[RoundHandler] nextRound failed:', err));
 }
 
-module.exports = { startRound, stopRound, handleMessage, formatHint };
+module.exports = { startRound, stopRound, claimSkip, handleMessage, formatHint };

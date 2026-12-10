@@ -9,17 +9,31 @@ const ROUND_MS = 30000;
 const activeRounds = new Map();
 
 /**
- * Chiude il round a favore di chi ha risposto. Tutto sincrono dal controllo al
- * settaggio di roundEnded: se due risposte giuste arrivano quasi insieme, la seconda
- * trova gia' true. Vale anche per l'AI, che passa da qui.
+ * Prende il round: chi ci riesce lo chiude e porta la partita al round dopo, chi arriva
+ * dopo trova roundEnded gia' true. Tutto sincrono dal controllo al settaggio, quindi
+ * due risposte giuste quasi insieme non vincono entrambe. Lo stesso lock vale per
+ * risposte, AI, tempo scaduto e /quiz_skip.
+ * @param {string} reason - motivo di stop del collector: 'correct', 'ai', 'skipped',
+ *   'time' (allora il collector e' gia' fermo e stop() non fa niente)
  * @returns {boolean} false se il round era gia' chiuso
  */
-function claimRound(round) {
+function claimRound(round, reason) {
     if (round.roundEnded) return false;
     round.roundEnded = true;
     round.hintTimeouts.forEach(clearTimeout);
-    round.collector.stop('correct');
+    round.collector.stop(reason);
     return true;
+}
+
+/**
+ * /quiz_skip prende il round in corso come una risposta giusta. Prima guardava solo
+ * gameState.advancing, che resta false mentre si annuncia chi ha indovinato: uno skip
+ * in quel momento faceva avanzare la partita due volte e il round dopo spariva.
+ * @returns {boolean} false se non c'e' un round aperto (indovinato, scaduto, saltato)
+ */
+function claimSkip(guildId) {
+    const round = activeRounds.get(guildId);
+    return Boolean(round) && claimRound(round, 'skipped');
 }
 
 function reveal(question) {
@@ -114,7 +128,7 @@ function startRound(gameManager, gameState) {
 
         // controllo sincrono, nessun await prima del lock
         if (!gameManager.isCorrectGuess(userId, message.content, guildId)) return;
-        if (!claimRound(round)) return;
+        if (!claimRound(round, 'correct')) return;
 
         try {
             const name = message.member?.displayName ?? message.author.globalName ?? message.author.username;
@@ -143,12 +157,13 @@ function startRound(gameManager, gameState) {
     collector.on('end', async (collected, reason) => {
         round.hintTimeouts.forEach(clearTimeout);
         if (activeRounds.get(guildId) === round) activeRounds.delete(guildId);
-        if (reason !== 'time') return; // 'correct', 'stopped'
+        // 'correct', 'ai', 'skipped': il round l'ha gia' preso chi va avanti; 'stopped':
+        // partita finita. Il tempo scaduto passa dallo stesso lock degli altri.
+        if (reason !== 'time' || !claimRound(round, reason)) return;
 
         // async dentro un listener: senza finally un errore qui salta il nextRound e
         // la partita resta appesa col bot nel canale vocale
         try {
-            round.roundEnded = true;
             settleRound(guildId, gameState, null);
             await safeSend(channel, `Time's up! The ${revealLabel(question)} was ${reveal(question)}`);
         } catch (err) {
@@ -167,7 +182,7 @@ async function onAiGuess(gameManager, gameState, round, question, guess) {
         allowedMentions: { parse: [] }, // testo generato: niente @everyone o ping
     });
     if (!isCorrectAnswer(guess, question)) return;
-    if (!claimRound(round)) return;
+    if (!claimRound(round, 'ai')) return;
 
     try {
         gameState.aiScore += 1;
@@ -190,4 +205,4 @@ function stopRound(guildId) {
     round.collector.stop('stopped');
 }
 
-module.exports = { startRound, stopRound, safeSend };
+module.exports = { startRound, stopRound, claimSkip, safeSend };

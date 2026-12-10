@@ -177,7 +177,8 @@ const ALL = PermissionsBitField.All;
 const VOICE_OK = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect, PermissionFlagsBits.Speak];
 
 function makeTextChannel(id = 'text1') {
-    const ch = { id, sent: [], collectors: [], failSend: false };
+    // slow(text): secondi di gioco che impiega quell'invio (Discord lento, rate limit)
+    const ch = { id, sent: [], collectors: [], failSend: false, slow: () => 0 };
     const textOf = m => {
         if (typeof m === 'string') return m;
         if (m.content) return m.content;
@@ -188,6 +189,8 @@ function makeTextChannel(id = 'text1') {
     };
     ch.send = async m => {
         const text = textOf(m);
+        const delay = ch.slow(text);
+        if (delay) await wait(delay);
         if (ch.failSend) throw new Error('Missing Permissions');
         ch.sent.push(text);
         return {};

@@ -99,33 +99,34 @@ const commands = [
             .setDescription('Goes to the next round'),
         
         async execute(interaction) {
+            const guildId = interaction.guildId;
+            const refuse = content => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+            const gameState = GameManager.getGameState(guildId);
+            if (!gameState) {
+                return refuse(GameManager.isGameActive(guildId)
+                    ? 'The game is still starting, try again in a moment.'
+                    : 'No game running here.');
+            }
+            // i round restano nel canale di /quiz_start: uno skip da un altro canale
+            // spostava li' la partita e le risposte nel canale giusto non contavano
+            const gameChannel = gameState.textChannel;
+            if (gameChannel && interaction.channelId !== gameChannel.id) {
+                return refuse(`The game is in <#${gameChannel.id}>: use \`/quiz_skip\` there.`);
+            }
+            // lo skip prende il round con lo stesso lock di risposte, AI e tempo scaduto,
+            // prima di qualsiasi await: se il round l'ha gia' chiuso qualcun altro la
+            // partita sta gia' andando avanti, e un secondo avanzamento salterebbe il
+            // round dopo
+            if (!GameManager.claimSkip(guildId)) return refuse('Round already over.');
+
+            // il round ormai e' preso: si passa al prossimo anche se la risposta non arriva
+            await interaction.reply('⏭️ Skipped.')
+                .catch(err => console.error('[quiz_skip] reply failed:', err.message));
             try {
-                const gameState = GameManager.getGameState(interaction.guildId);
-                // i round restano nel canale di /quiz_start: uno skip da un altro canale
-                // spostava li' la partita e le risposte nel canale giusto non contavano
-                const gameChannel = gameState?.textChannel;
-                if (gameChannel && interaction.channelId !== gameChannel.id) {
-                    return interaction.reply({
-                        content: `The game is in <#${gameChannel.id}>: use \`/quiz_skip\` there.`,
-                        flags: MessageFlags.Ephemeral,
-                    });
-                }
-                // un avanzamento e' gia' in corso (risposta giusta o altro skip): un
-                // secondo nextRound salterebbe un round in piu'
-                if (gameState?.advancing) {
-                    return interaction.reply({ content: 'Already skipping', flags: MessageFlags.Ephemeral });
-                }
-                await interaction.deferReply();
-                if (!GameManager.getGameState(interaction.guildId)) {
-                    return interaction.editReply(GameManager.isGameActive(interaction.guildId)
-                        ? 'The game is still starting, try again in a moment.'
-                        : 'No game running here.');
-                }
-                await interaction.editReply('⏭️ Skipped.');
-                await GameManager.nextRound(interaction.guildId);
+                await GameManager.nextRound(guildId);
             } catch (error) {
                 console.error('[quiz_skip]', error);
-                interaction.editReply('Error skipping round.');
+                await interaction.editReply('Error skipping round.').catch(() => {});
             }
         }
 

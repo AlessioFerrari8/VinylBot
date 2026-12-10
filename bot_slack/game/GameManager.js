@@ -236,8 +236,6 @@ async function startGame({ client, channelId, teamId, source = {}, mode = 'song'
         return fail("Couldn't find any playable song right now, try another artist, genre or decade.");
     }
 
-    gameState.currentSong = audio.currentSong;
-
     const title = daily ? "📅 *Today's challenge* — " : '';
     const vsAi = opponent ? ` — vs 🤖 AI (${opponent})` : '';
     const notice = length?.notice ? `⚠️ ${escapeSlackText(length.notice)}\n` : '';
@@ -249,6 +247,9 @@ async function startGame({ client, channelId, teamId, source = {}, mode = 'song'
     }
     if (games.get(channelId) !== gameState) return false; // fermata durante l'upload
 
+    // la canzone entra in gioco con la clip nel canale: fino a qui uno skip si sente
+    // dire che la partita sta partendo, non che il round e' gia' finito
+    gameState.currentSong = audio.currentSong;
     RoundHandler.startRound({ client, channelId, gameManager: module.exports, gameState });
     return true;
 }
@@ -319,7 +320,9 @@ async function endGame(client, channelId, gameState) {
 }
 
 /**
- * Avanza al round successivo. Un solo avanzamento alla volta (gameState.advancing):
+ * Avanza al round successivo. Chi la chiama da fuori dal RoundHandler
+ * (/vinylbot-quiz_skip) deve prima prendere il round con claimSkip, lo stesso lock di
+ * risposte, AI e tempo scaduto. Un solo avanzamento alla volta (gameState.advancing):
  * una risposta giusta e un /quiz_skip quasi insieme caricavano due clip e saltavano
  * un round. Il lock si prende prima di qualsiasi await.
  * @param {Object} params - { client, channelId, announce? } announce: messaggio da
@@ -409,6 +412,16 @@ function getGameState(channelId) {
     return games.get(channelId) ?? null;
 }
 
+/**
+ * /vinylbot-quiz_skip: prende il round in corso con lo stesso lock di risposte, AI e
+ * tempo scaduto. Con true il round e' di chi ha chiesto lo skip, che deve poi chiamare
+ * nextRound.
+ * @returns {boolean} false se il round e' gia' chiuso o non e' ancora partito
+ */
+function claimSkip(channelId) {
+    return RoundHandler.claimSkip(channelId);
+}
+
 function isGameActive(channelId) {
     return games.has(channelId);
 }
@@ -419,6 +432,6 @@ function getTeamId(channelId) {
 }
 
 module.exports = {
-    startGame, stopGame, nextRound, isCorrectGuess, getToGuess, getCurrentSong,
+    startGame, stopGame, nextRound, claimSkip, isCorrectGuess, getToGuess, getCurrentSong,
     getGameState, isGameActive, getTeamId, escapeSlackText, SITE_URL,
 };

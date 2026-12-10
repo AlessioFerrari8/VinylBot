@@ -148,10 +148,76 @@ test('skiprace: two skips at once advance one round', async () => {
         bolt.run('/vinylbot-quiz_skip', { client, channelId: ch }),
         bolt.run('/vinylbot-quiz_skip', { client, channelId: ch }),
     ]);
-    assert.deepEqual([...a, ...b], ['Already skipping']);
+    assert.deepEqual([...a, ...b], ['Round already over.']);
     assert.equal(GM.getGameState(ch).roundNumber, 2);
     assert.equal(client.uploads.filter(u => u.startsWith('Round 2/')).length, 1);
     assert.equal(client.uploads.filter(u => u.startsWith('Round 3/')).length, 0);
+    GM.stopGame(ch);
+});
+
+// Round gia' chiuso (risposta giusta, AI, tempo scaduto) mentre l'annuncio e' lento:
+// advancing e' ancora false, e uno skip in quel momento faceva avanzare la partita due
+// volte. [chi chiude il round, annuncio lento, come lo chiude]
+const closedRound = [
+    ['a right answer', 'guessed by', (client, ch) => {
+        say(client, ch, 'U1', GM.getToGuess(ch));
+        return H.wait(0.2);
+    }],
+    ['the AI', 'The AI got it', async client => {
+        assert.ok(await H.until(() => client.posts.some(p => p.startsWith('🤖 ')), 20), 'AI answered');
+    }],
+    ['the timer', "Time's up", () => H.wait(30.5)],
+];
+for (const [closer, announce, closeRound] of closedRound) {
+    test(`skiprace: a skip after ${closer} closed the round does not skip the next one`, async () => {
+        const client = H.makeClient();
+        const ch = newChannel();
+        const vsAi = closer === 'the AI';
+        if (vsAi) H.ai.answer = q => q.answer; // giusta al primo hint
+        await startGame(client, ch, vsAi ? { opponent: 'hard' } : {});
+        client.slow = text => (text.includes(announce) ? 3 : 0);
+        await closeRound(client, ch);
+        const responses = await bolt.run('/vinylbot-quiz_skip', { client, channelId: ch });
+        assert.deepEqual(responses, ['Round already over.']);
+        // finito l'annuncio la partita avanza, una volta sola
+        assert.ok(await H.until(() => client.posts.some(p => p.includes(announce)), 10), 'announced');
+        await H.wait(1);
+        assert.equal(GM.getGameState(ch).roundNumber, 2);
+        assert.deepEqual(client.uploads.map(u => u.match(/Round \d+/)[0]), ['Round 1', 'Round 2']);
+        assert.ok(!client.posts.some(p => p.startsWith('⏭️')), 'nothing skipped');
+        GM.stopGame(ch);
+    });
+}
+
+test('skip takes the round: a right answer right after it scores nothing', async () => {
+    const client = H.makeClient();
+    const ch = newChannel();
+    await startGame(client, ch);
+    H.audio.delay = 1;
+    const answer = GM.getToGuess(ch);
+    const skip = bolt.run('/vinylbot-quiz_skip', { client, channelId: ch });
+    await H.wait(0.1); // lo skip ha preso il round e sta caricando la clip dopo
+    await say(client, ch, 'U1', answer);
+    assert.deepEqual(await skip, []);
+    assert.equal(GM.getGameState(ch).roundNumber, 2);
+    assert.equal(GM.getGameState(ch).scores.get('U1'), undefined);
+    assert.ok(client.posts.some(p => p.startsWith('⏭️ Skipped — it was')));
+    assert.ok(!client.posts.some(p => p.includes('guessed by')));
+    GM.stopGame(ch);
+});
+
+test('skip while the first clip uploads: the game is still starting', async () => {
+    const client = H.makeClient();
+    const ch = newChannel();
+    client.slow = text => (text.includes('Round 1/') ? 2 : 0); // upload lento
+    const started = startGame(client, ch);
+    await H.wait(1);
+    assert.deepEqual(await bolt.run('/vinylbot-quiz_skip', { client, channelId: ch }),
+        ['The game is still starting, try again in a moment.']);
+    assert.equal(await started, true);
+    assert.deepEqual(await bolt.run('/vinylbot-quiz_skip', { client, channelId: ch }), []);
+    assert.equal(GM.getGameState(ch).roundNumber, 2);
+    assert.deepEqual(client.uploads.map(u => u.match(/Round \d+/)[0]), ['Round 1', 'Round 2']);
     GM.stopGame(ch);
 });
 
