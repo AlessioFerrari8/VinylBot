@@ -43,6 +43,11 @@ const commands = [
                 )),
 
         async execute(interaction) {
+            // canale vocale e permessi prima del deferReply: il problema arriva solo a chi
+            // ha lanciato il comando, e il bot non prova nemmeno a entrare
+            const { problem } = GameManager.checkVoice(interaction);
+            if (problem) return interaction.reply({ content: problem, flags: MessageFlags.Ephemeral });
+
             await interaction.deferReply();
             const opt = interaction.options;
             try {
@@ -294,12 +299,13 @@ const commands = [
             .setDescription("Plays today's challenge: 5 songs, same for every server"),
 
         async execute(interaction) {
-            await interaction.deferReply();
             // il canale vocale si controlla PRIMA di prenotare: altrimenti chi lancia il
-            // comando fuori dal vocale brucerebbe la daily di oggi per tutto il server
-            if (!GameManager.voiceChannelOf(interaction)) {
-                return interaction.editReply(GameManager.JOIN_VOICE_FIRST);
-            }
+            // comando fuori dal vocale (o dove il bot non puo' parlare) brucerebbe la
+            // daily di oggi per tutto il server
+            const { problem } = GameManager.checkVoice(interaction);
+            if (problem) return interaction.reply({ content: problem, flags: MessageFlags.Ephemeral });
+
+            await interaction.deferReply();
             if (GameManager.isGameActive(interaction.guildId)) {
                 return interaction.editReply('A game is already running here! Use `/quiz_stop` first.');
             }

@@ -6,7 +6,7 @@
 const { joinVoiceChannel, entersState, VoiceConnectionStatus } = require('@discordjs/voice');
 const { createAudioPlayer, createAudioResource, AudioPlayerStatus } = require('@discordjs/voice');
 const path = require('path');
-const { MessageFlags } = require('discord.js');
+const { MessageFlags, PermissionFlagsBits, ChannelType } = require('discord.js');
 const YouTube = require('./YouTubeSearch');
 const RoundHandler = require('./RoundHandler');
 const { buildGameOverCard } = require('./statsUI');
@@ -28,6 +28,12 @@ const games = new Map();
 // chiude da sola, cosi' il bot esce dal canale e /quiz_start torna disponibile.
 const WATCHDOG_INTERVAL_MS = 15_000;
 const STUCK_MS = 90_000;
+// Nessun umano nel canale vocale per piu' di EMPTY_MS: la partita si chiude (il controllo
+// gira col watchdog, quindi lo stop arriva tra 60 e 75 secondi).
+const EMPTY_MS = 60_000;
+// Dopo un Disconnected la connessione ha RECONNECT_MS per tornare a Signalling/Connecting
+// (es. bot spostato in un altro canale); se non succede la partita si chiude.
+const RECONNECT_MS = 5_000;
 
 const SITE_URL = process.env.SITE_URL || 'https://vinylbot.alessio.hackclub.app';
 
@@ -127,14 +133,44 @@ function applyAudio(gameState, audio) {
     });
 }
 
+/** Umani nel canale vocale in cui sta suonando il bot (i bot non contano). */
+function humansInVoice(gameState) {
+    const channelId = gameState.connection?.joinConfig?.channelId ?? gameState.voiceChannel?.id;
+    const channel = gameState.guild?.channels?.cache?.get(channelId) ?? gameState.voiceChannel;
+    if (!channel?.members) return null; // non si sa: meglio non chiudere la partita
+    return channel.members.filter(member => !member.user?.bot).size;
+}
+
+/**
+ * Chiude la partita dall'interno (watchdog, voce persa) con un messaggio in chat. Non
+ * fa niente se nel frattempo la partita e' gia' finita o e' stata sostituita.
+ */
+function abortGame(guildId, gameState, channel, message) {
+    if (games.get(guildId) !== gameState) return;
+    stopGame(guildId);
+    channel?.send(message).catch(() => {});
+}
+
 function startWatchdog(guildId, gameState, channel) {
     let lastRound = gameState.roundNumber;
     let lastChange = Date.now();
+    let emptySince = null; // primo controllo che ha trovato il canale senza umani
     gameState.watchdog = setInterval(() => {
         if (games.get(guildId) !== gameState) {
             clearInterval(gameState.watchdog);
             return;
         }
+
+        const humans = humansInVoice(gameState);
+        if (humans !== 0) emptySince = null;
+        else if (emptySince === null) emptySince = Date.now();
+        else if (Date.now() - emptySince >= EMPTY_MS) {
+            console.log(`[watchdog] nobody in voice in ${guildId}, stopping the game`);
+            abortGame(guildId, gameState, channel,
+                '👋 Nobody is in the voice channel anymore, so the game was stopped. Start a new one with `/quiz_start`.');
+            return;
+        }
+
         if (gameState.roundNumber !== lastRound) {
             lastRound = gameState.roundNumber;
             lastChange = Date.now();
@@ -142,11 +178,32 @@ function startWatchdog(guildId, gameState, channel) {
         }
         if (Date.now() - lastChange < STUCK_MS) return;
         console.error(`[watchdog] game in ${guildId} stuck on round ${lastRound}, stopping it`);
-        stopGame(guildId);
-        channel?.send('⚠️ The game got stuck and was stopped. Start a new one with `/quiz_start`.')
-            .catch(() => {});
+        abortGame(guildId, gameState, channel,
+            '⚠️ The game got stuck and was stopped. Start a new one with `/quiz_start`.');
     }, WATCHDOG_INTERVAL_MS);
     gameState.watchdog.unref?.();
+}
+
+/**
+ * Voce persa a partita in corso (bot espulso dal canale, canale cancellato, rete): se
+ * entro RECONNECT_MS la connessione non riparte, la partita si chiude invece di
+ * continuare a far girare round che nessuno sente.
+ */
+function watchConnection(guildId, gameState, channel) {
+    const { connection } = gameState;
+    connection.on(VoiceConnectionStatus.Disconnected, async () => {
+        try {
+            // Signalling/Connecting = si sta gia' riconnettendo (es. spostato di canale)
+            await Promise.race([
+                entersState(connection, VoiceConnectionStatus.Signalling, RECONNECT_MS),
+                entersState(connection, VoiceConnectionStatus.Connecting, RECONNECT_MS),
+            ]);
+        } catch {
+            console.warn(`[voice] disconnected in ${guildId}, stopping the game`);
+            abortGame(guildId, gameState, channel,
+                '🔌 I lost the connection to the voice channel, so the game was stopped. Start a new one with `/quiz_start`.');
+        }
+    });
 }
 
 function roundPrompt(mode) {
@@ -163,6 +220,44 @@ function voiceChannelOf(interaction) {
 
 const JOIN_VOICE_FIRST =
     'Join a voice channel first, then run the command again: the bot plays the clip there and you type your guesses here.';
+
+/**
+ * Controlla che il bot possa davvero suonare nel canale vocale, PRIMA di entrarci:
+ * senza Connect il join resta appeso 30 s, senza Speak la partita gira in silenzio.
+ * @returns {string|null} il problema da mostrare all'utente, null se e' tutto a posto
+ */
+function voiceProblem(channel) {
+    const where = `<#${channel.id}>`;
+    if (channel.type === ChannelType.GuildStageVoice) {
+        return `${where} is a stage channel: I can't play there. Join a regular voice channel and try again.`;
+    }
+    const me = channel.guild?.members?.me ?? channel.client?.user;
+    const perms = me ? channel.permissionsFor(me) : null;
+    if (!perms?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect])) {
+        return `I can't join ${where}: I need the **View Channel** and **Connect** permissions there.`;
+    }
+    if (channel.full && !perms.has(PermissionFlagsBits.MoveMembers)) {
+        return `${where} is full. Make room or raise its user limit, then try again.`;
+    }
+    if (!perms.has(PermissionFlagsBits.Speak)) {
+        return `I can join ${where} but I can't play the clip: I need the **Speak** permission there.`;
+    }
+    // joinable/speakable coprono anche il timeout del bot
+    if (channel.joinable === false || channel.speakable === false) {
+        return `I can't play in ${where} right now. Check that I'm not timed out and try again.`;
+    }
+    return null;
+}
+
+/**
+ * Canale vocale pronto per una partita, oppure il motivo per cui non lo e'.
+ * @returns {{channel: Object|null, problem: string|null}}
+ */
+function checkVoice(interaction) {
+    const channel = voiceChannelOf(interaction);
+    if (!channel) return { channel: null, problem: JOIN_VOICE_FIRST };
+    return { channel, problem: voiceProblem(channel) };
+}
 
 /**
  * Avvia una partita. Non serve piu' /auth: il quiz usa solo le credenziali client di
@@ -217,8 +312,10 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
         if (invalid) return fail(invalid);
     }
 
-    const channel = voiceChannelOf(interaction);
-    if (!channel) return fail(JOIN_VOICE_FIRST);
+    // di solito quiz.js ha gia' controllato prima del deferReply (risposta ephemeral):
+    // qui resta il controllo per chi chiama startGame direttamente
+    const { channel, problem } = checkVoice(interaction);
+    if (problem) return fail(problem);
 
     // Il pool si carica PRIMA di entrare nel canale vocale: se l'artista non esiste
     // non ha senso far entrare e uscire il bot.
@@ -259,6 +356,8 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
 
     const gameState = {
         connection,
+        guild,
+        voiceChannel: channel,
         player: null,
         currentSong: null,
         tracks,
@@ -308,6 +407,7 @@ async function setupGame(interaction, guild, placeholder, { source = {}, mode = 
     applyAudio(gameState, audio);
     games.set(guild.id, gameState);
     startWatchdog(guild.id, gameState, interaction.channel);
+    watchConnection(guild.id, gameState, interaction.channel);
 
     const title = daily ? "📅 **Today's challenge** — " : '';
     const vsAi = opponent ? ` — vs 🤖 AI (${opponent})` : '';
@@ -478,5 +578,5 @@ function isGameActive(guildId) {
 
 module.exports = {
     startGame, stopGame, nextRound, isCorrectGuess, getToGuess, getCurrentSong,
-    getGameState, isGameActive, replay, voiceChannelOf, JOIN_VOICE_FIRST,
+    getGameState, isGameActive, replay, voiceChannelOf, checkVoice, JOIN_VOICE_FIRST,
 };
